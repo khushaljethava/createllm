@@ -31,7 +31,6 @@ except Exception:  # optional dependency
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
-torch.manual_seed(1337)
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
 
@@ -526,7 +525,10 @@ class GPTTrainer:
         num_workers: int = 0,
         use_amp: bool = True,
         log_dir: Optional[str] = None,
+        seed: Optional[int] = 1337,
     ):
+        if seed is not None:
+            torch.manual_seed(seed)
         self.model = model.to(device)
         self.accumulation_steps = max(1, accumulation_steps)
         self.use_amp = use_amp and device.type == 'cuda'

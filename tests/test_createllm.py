@@ -116,6 +116,24 @@ def test_benchmark_generation_runs():
     assert stats["new_tokens"] >= 1
 
 
+def test_trainer_seed_param():
+    config = ModelConfig(vocab_size=32, n_embd=32, n_layer=1, n_head=4, block_size=8)
+    model = GPTLanguageModel(config)
+    data = torch.randint(0, 32, (100,))
+    trainer = GPTTrainer(model, data, data, config, batch_size=8, seed=123)
+    assert trainer is not None
+
+
+def test_no_import_time_seed():
+    import inspect
+
+    import createllm.createllm as m
+
+    src = inspect.getsource(m)
+    head = src.split("class ModelConfig")[0]
+    assert "torch.manual_seed" not in head
+
+
 def test_cli_parser_commands():
     parser = _build_arg_parser()
     tr = parser.parse_args(["train", "--input-file", "data.txt", "--config", "cfg.json"])
