@@ -116,6 +116,15 @@ def test_benchmark_generation_runs():
     assert stats["new_tokens"] >= 1
 
 
+def test_onnx_export(tmp_path):
+    onnx = pytest.importorskip("onnx")
+    config = ModelConfig(vocab_size=64, n_embd=32, n_layer=1, n_head=4, block_size=16)
+    model = GPTLanguageModel(config)
+    path = tmp_path / "model.onnx"
+    model.export_onnx(str(path))
+    onnx.checker.check_model(onnx.load(str(path)))
+
+
 def test_trainer_seed_param():
     config = ModelConfig(vocab_size=32, n_embd=32, n_layer=1, n_head=4, block_size=8)
     model = GPTLanguageModel(config)

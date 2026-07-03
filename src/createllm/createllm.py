@@ -506,8 +506,18 @@ class GPTLanguageModel(nn.Module):
 
     def export_onnx(self, path: str):
         self.eval()
-        dummy = torch.randint(0, self.config.vocab_size, (1, min(8, self.config.block_size)), dtype=torch.long, device=device)
-        torch.onnx.export(self, (dummy, None), path, input_names=['input_ids', 'targets'], output_names=['logits', 'loss'], opset_version=17)
+
+        class _LogitsOnly(nn.Module):
+            def __init__(self, inner):
+                super().__init__()
+                self.inner = inner
+
+            def forward(self, input_ids):
+                logits, _ = self.inner(input_ids)
+                return logits
+
+        dummy = torch.randint(0, self.config.vocab_size, (1, min(8, self.config.block_size)), dtype=torch.long, device=next(self.parameters()).device)
+        torch.onnx.export(_LogitsOnly(self), (dummy,), path, input_names=['input_ids'], output_names=['logits'], dynamic_axes={'input_ids': {0: 'batch', 1: 'seq'}, 'logits': {0: 'batch', 1: 'seq'}}, opset_version=17)
 
 
 class GPTTrainer:
