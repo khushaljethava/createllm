@@ -189,3 +189,93 @@ def test_cli_parser_commands():
     assert tr.command == "train"
     gn = parser.parse_args(["generate", "--checkpoint", "a.pt", "--tokenizer-path", "tok.pt", "--prompt", "hi"])
     assert gn.command == "generate"
+
+
+# --- regression tests for known bugs ---------------------------------------
+
+
+def _tiny_trainer(tmp_path, lr=1e-3):
+    config = ModelConfig(vocab_size=32, n_embd=32, n_layer=1, n_head=4, block_size=8, dropout=0.0)
+    data = torch.randint(0, 32, (400,))
+    return GPTTrainer(GPTLanguageModel(config), data, data[:100], config, learning_rate=lr, batch_size=16, warmup_steps=1)
+
+
+def test_onecycle_peaks_at_requested_learning_rate(tmp_path):
+    trainer = _tiny_trainer(tmp_path, lr=1e-3)
+    trainer.train(max_epochs=1, save_dir=str(tmp_path))
+    assert trainer.optimizer.param_groups[0]["max_lr"] == pytest.approx(1e-3)
+
+
+def test_resume_with_more_epochs_than_original_run(tmp_path):
+    trainer = _tiny_trainer(tmp_path)
+    trainer.train(max_epochs=2, save_dir=str(tmp_path))
+    ckpt = max(tmp_path.glob("checkpoint_epoch_*.pt"), key=lambda q: int(q.stem.rsplit("_", 1)[-1]))
+    resumed = _tiny_trainer(tmp_path)
+    history = resumed.train(max_epochs=4, save_dir=str(tmp_path), resume_from=str(ckpt))
+    assert len(history) >= 1
+
+
+def test_cached_generation_matches_uncached_past_block_size():
+    torch.manual_seed(0)
+    model = GPTLanguageModel(ModelConfig(vocab_size=16, n_embd=32, n_layer=2, n_head=4, block_size=8, dropout=0.0))
+    x = torch.randint(0, 16, (1, 3))
+    cached = model.generate(x, max_new_tokens=20, top_k=1, use_cache=True)
+    uncached = model.generate(x, max_new_tokens=20, top_k=1, use_cache=False)
+    assert torch.equal(cached, uncached)
+
+
+def test_repetition_penalty_discourages_seen_tokens():
+    from createllm.createllm import _apply_repetition_penalty
+
+    logits = torch.tensor([[-1.0, 2.0, 0.5]])
+    out = _apply_repetition_penalty(logits.clone(), torch.tensor([[0, 1, 1]]), 2.0)
+    # seen tokens 0 and 1 both become less likely (negative logits go down, positive go down), once each
+    assert torch.allclose(out, torch.tensor([[-2.0, 1.0, 0.5]]))
+
+
+def test_generated_text_has_no_special_tokens(tmp_path):
+    from createllm.createllm import CreateLLM
+
+    p = TextFileProcessor()
+    _, _, vocab, _, _ = p.tokenize("abcdefgh " * 30)
+    model = GPTLanguageModel(ModelConfig(vocab_size=vocab, n_embd=32, n_layer=1, n_head=4, block_size=16))
+    text = CreateLLM(model, p).generate("abc", max_new_tokens=300, use_cache=False)
+    for tok in ("<pad>", "<unk>", "<s>", "</s>", "<mask>"):
+        assert tok not in text
+
+
+def test_import_does_not_configure_root_logging():
+    import subprocess
+    import sys
+
+    code = "import logging, createllm; print(len(logging.getLogger().handlers))"
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "0"
+
+
+def test_lora_adapters_start_as_identity_and_can_train_alone():
+    torch.manual_seed(0)
+    model = GPTLanguageModel(ModelConfig(vocab_size=32, n_embd=32, n_layer=1, n_head=4, block_size=8, lora_r=4))
+    attn = model.blocks[0].attn.query
+    assert torch.count_nonzero(attn.lora_b.weight) == 0  # adapter adds nothing until trained
+    model.mark_only_lora_as_trainable()
+    trainable = {n for n, p in model.named_parameters() if p.requires_grad}
+    assert trainable and all("lora_" in n for n in trainable)
+
+
+@pytest.mark.skipif(not hasattr(torch.jit, "trace"), reason="TorchScript removed from this PyTorch version")
+def test_torchscript_export_roundtrip(tmp_path):
+    model = GPTLanguageModel(ModelConfig(vocab_size=32, n_embd=32, n_layer=1, n_head=4, block_size=8))
+    path = tmp_path / "model.pt"
+    with pytest.warns(DeprecationWarning):
+        model.export_torchscript(str(path))
+    loaded = torch.jit.load(str(path))
+    assert loaded(torch.randint(0, 32, (1, 5))).shape == (1, 5, 32)
+
+
+def test_bpe_handles_very_long_lines():
+    pytest.importorskip("sentencepiece")
+    p = TextFileProcessor()
+    text = "the quick brown fox jumps over the lazy dog " * 400  # one ~18k-char line
+    _, _, vocab, _, _ = p.tokenize(text, tokenizer_type="bpe", bpe_vocab_size=60)
+    assert p.tokenizer_type == "bpe" and vocab > 0

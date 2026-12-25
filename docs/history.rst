@@ -32,9 +32,28 @@ Changed
 
 Fixed
 ~~~~~
+* Training used a learning rate 25 times lower than requested, so models
+  barely learned. On the bundled sample text, best validation loss improves
+  from 2.96 to 1.89 with the same settings.
+* Cached generation produced wrong tokens once the text grew past
+  ``block_size``
+* ``repetition_penalty`` made repeated tokens *more* likely when their score
+  was negative, and penalized a token once per occurrence
+* Generated text could contain ``<pad>``, ``<unk>`` and other special tokens
+* Resuming with a larger ``--max-epochs`` crashed
+* ``CreateLLM.train()`` returned the last epoch's weights instead of the best
+  checkpoint's
+* LoRA adapters were randomly initialized instead of starting at zero; new
+  ``mark_only_lora_as_trainable()`` freezes everything else for fine-tuning
 * ONNX export
-* Importing createllm no longer resets PyTorch's random seed
-* BPE training no longer fails on small text files
+* TorchScript export works again on PyTorch versions that include TorchScript.
+  It is now deprecated, because PyTorch has removed TorchScript; use
+  ``export_onnx()`` instead.
+* Importing createllm configured the root logger and reset PyTorch's random
+  seed; generation no longer prints a progress bar
+* BPE training failed on small files and on lines longer than about 4,000
+  characters
+* Very small ``warmup_steps`` values crashed the learning-rate scheduler
 
 [0.1.9] - 2024-01-31
 --------------------

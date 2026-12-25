@@ -4,6 +4,7 @@ import logging
 import math
 import os
 import tempfile
+import warnings
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 from dataclasses import asdict, dataclass
@@ -28,8 +29,6 @@ try:
 except ImportError:  # optional dependency
     yaml = None
 
-# Setup logging
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
@@ -58,13 +57,17 @@ class LoRALinear(nn.Module):
             self.lora_b = nn.Linear(r, out_features, bias=False)
             self.scaling = alpha / r
             self.lora_dropout = nn.Dropout(dropout)
-            nn.init.kaiming_uniform_(self.lora_a.weight, a=math.sqrt(5))
-            nn.init.zeros_(self.lora_b.weight)
+            self.reset_lora()
         else:
             self.lora_a = None
             self.lora_b = None
             self.scaling = 0.0
             self.lora_dropout = nn.Identity()
+
+    def reset_lora(self):
+        # lora_b starts at zero so the adapter adds nothing until it is trained
+        nn.init.kaiming_uniform_(self.lora_a.weight, a=math.sqrt(5))
+        nn.init.zeros_(self.lora_b.weight)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         y = self.base(x)
@@ -198,6 +201,7 @@ class TextFileProcessor:
                         vocab_size=bpe_vocab_size,
                         model_type='bpe',
                         hard_vocab_limit=False,  # small corpora: shrink vocab instead of crashing
+                        max_sentence_length=1 << 20,  # default 4192 bytes drops long lines
                         bos_id=2,
                         eos_id=3,
                         pad_id=0,
@@ -252,6 +256,15 @@ class TextFileProcessor:
             self.stoi = payload['stoi']
             self.itos = {int(k): v for k, v in payload['itos'].items()} if isinstance(next(iter(payload['itos'].keys())), str) else payload['itos']
 
+
+    def special_token_ids(self) -> list[int]:
+        """IDs of padding/unknown/boundary tokens, which generation should never produce."""
+        if self.tokenizer_type == 'bpe' and self.sp_model is not None:
+            sp = self.sp_model
+            return [i for i in (sp.pad_id(), sp.unk_id(), sp.bos_id(), sp.eos_id()) if i >= 0]
+        if self.stoi is None:
+            raise ValueError('Tokenizer not initialized')
+        return [self.stoi[t] for t in self.special_tokens if t in self.stoi]
 
     def vocab_size(self) -> int:
         if self.tokenizer_type == 'bpe' and self.sp_model is not None:
@@ -315,6 +328,25 @@ class Block(nn.Module):
         return x, present
 
 
+def _apply_repetition_penalty(logits: torch.Tensor, generated: torch.Tensor, penalty: float) -> torch.Tensor:
+    """Make every token already in `generated` less likely, once per token (CTRL-style)."""
+    score = torch.gather(logits, 1, generated)
+    score = torch.where(score < 0, score * penalty, score / penalty)
+    return logits.scatter(1, generated, score)
+
+
+class _LogitsOnly(nn.Module):
+    """Export wrapper: token IDs in, logits out."""
+
+    def __init__(self, inner: nn.Module):
+        super().__init__()
+        self.inner = inner
+
+    def forward(self, input_ids):
+        logits, _ = self.inner(input_ids)
+        return logits
+
+
 class GPTLanguageModel(nn.Module):
     def __init__(self, config: ModelConfig):
         super().__init__()
@@ -325,6 +357,9 @@ class GPTLanguageModel(nn.Module):
         self.ln_f = nn.LayerNorm(config.n_embd)
         self.lm_head = nn.Linear(config.n_embd, config.vocab_size)
         self.apply(self._init_weights)
+        for m in self.modules():  # _init_weights also hit the adapters' inner Linear layers
+            if isinstance(m, LoRALinear) and m.r > 0:
+                m.reset_lora()
         self.n_params = sum(p.numel() for p in self.parameters())
 
     def _init_weights(self, module):
@@ -457,17 +492,19 @@ class GPTLanguageModel(nn.Module):
 
         past = None
         generated = idx
-        for step in tqdm(range(max_new_tokens), desc='Generating'):
-            if use_cache:
-                model_in = generated[:, -1:] if step > 0 else generated[:, -self.config.block_size :]
-                logits, _, past = self(model_in, past_key_values=past, use_cache=True)
+        for _ in range(max_new_tokens):
+            if use_cache and past is not None and past[0][0].shape[2] < self.config.block_size:
+                logits, _, past = self(generated[:, -1:], past_key_values=past, use_cache=True)
+            elif use_cache:
+                # first step, or the cache has filled the context window: positions are absolute,
+                # so recompute from the last block_size tokens, exactly as uncached generation does
+                logits, _, past = self(generated[:, -self.config.block_size :], use_cache=True)
             else:
                 logits, _ = self(generated[:, -self.config.block_size :])
-            logits = logits[:, -1, :] / temperature
-
-            for i in range(logits.size(0)):
-                for previous_token in generated[i]:
-                    logits[i, previous_token] /= repetition_penalty
+            logits = logits[:, -1, :]
+            if repetition_penalty != 1.0:
+                logits = _apply_repetition_penalty(logits, generated, repetition_penalty)
+            logits = logits / temperature
 
             logits = self._apply_sampling_constraints(
                 logits,
@@ -494,6 +531,11 @@ class GPTLanguageModel(nn.Module):
     def load_model(self, path: str):
         self.load_state_dict(torch.load(path, map_location=device, weights_only=True))
 
+    def mark_only_lora_as_trainable(self):
+        """Freeze everything except LoRA adapters, for fine-tuning a trained model."""
+        for name, param in self.named_parameters():
+            param.requires_grad = 'lora_' in name
+
     def save_lora_adapters(self, path: str):
         lora_state = {k: v for k, v in self.state_dict().items() if 'lora_' in k}
         torch.save(lora_state, path)
@@ -502,25 +544,25 @@ class GPTLanguageModel(nn.Module):
         state = torch.load(path, map_location='cpu', weights_only=True)
         self.load_state_dict(state, strict=False)
 
+    def _export_dummy_input(self) -> torch.Tensor:
+        return torch.randint(0, self.config.vocab_size, (1, min(8, self.config.block_size)), dtype=torch.long, device=next(self.parameters()).device)
+
     def export_torchscript(self, path: str):
+        """Deprecated: PyTorch has removed TorchScript. Use export_onnx() instead."""
+        warnings.warn('export_torchscript() is deprecated and will be removed; use export_onnx()', DeprecationWarning, stacklevel=2)
+        if not hasattr(torch.jit, 'trace'):
+            raise RuntimeError(f'TorchScript is not available in PyTorch {torch.__version__}; use export_onnx() instead')
         self.eval()
-        scripted = torch.jit.script(self)
-        scripted.save(path)
+        torch.jit.trace(_LogitsOnly(self), (self._export_dummy_input(),)).save(path)
 
     def export_onnx(self, path: str):
         self.eval()
+        torch.onnx.export(_LogitsOnly(self), (self._export_dummy_input(),), path, input_names=['input_ids'], output_names=['logits'], dynamic_axes={'input_ids': {0: 'batch', 1: 'seq'}, 'logits': {0: 'batch', 1: 'seq'}}, opset_version=17)
 
-        class _LogitsOnly(nn.Module):
-            def __init__(self, inner):
-                super().__init__()
-                self.inner = inner
 
-            def forward(self, input_ids):
-                logits, _ = self.inner(input_ids)
-                return logits
-
-        dummy = torch.randint(0, self.config.vocab_size, (1, min(8, self.config.block_size)), dtype=torch.long, device=next(self.parameters()).device)
-        torch.onnx.export(_LogitsOnly(self), (dummy,), path, input_names=['input_ids'], output_names=['logits'], dynamic_axes={'input_ids': {0: 'batch', 1: 'seq'}, 'logits': {0: 'batch', 1: 'seq'}}, opset_version=17)
+def _warmup_fraction(warmup_steps: int, total_steps: int) -> float:
+    """OneCycleLR pct_start: warmup share capped at 30%, and above 1.5 steps so the warmup phase has nonzero length."""
+    return min(max(min(warmup_steps / total_steps, 0.3), 1.5 / total_steps), 0.9)
 
 
 class GPTTrainer:
@@ -543,6 +585,9 @@ class GPTTrainer:
         if seed is not None:
             torch.manual_seed(seed)
         self.model = model.to(device)
+        self.learning_rate = learning_rate
+        self.warmup_steps = warmup_steps
+        self.best_checkpoint_path: str | None = None
         self.accumulation_steps = max(1, accumulation_steps)
         self.use_amp = use_amp and device.type == 'cuda'
         pin_memory = device.type == 'cuda'
@@ -551,7 +596,7 @@ class GPTTrainer:
         self.optimizer = torch.optim.AdamW(self.model.parameters(), lr=learning_rate)
         self.scaler = torch.amp.GradScaler('cuda', enabled=self.use_amp)
         self.total_steps = max(1, math.ceil(len(self.train_loader) / self.accumulation_steps))
-        self.pct_start = min(warmup_steps / (self.total_steps * 5), 0.3)
+        self.pct_start = _warmup_fraction(warmup_steps, self.total_steps * 5)
         self.scheduler = torch.optim.lr_scheduler.OneCycleLR(self.optimizer, max_lr=learning_rate, total_steps=self.total_steps * 5, pct_start=self.pct_start, anneal_strategy='cos', cycle_momentum=True, base_momentum=0.85, max_momentum=0.95, div_factor=25.0, final_div_factor=1e4, three_phase=False)
         self.gradient_clip = gradient_clip
         self.best_val_loss = float('inf')
@@ -574,7 +619,11 @@ class GPTTrainer:
         checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=True)
         self.model.load_state_dict(checkpoint['model_state_dict'])
         self.optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
-        self.scheduler.load_state_dict(checkpoint['scheduler_state_dict'])
+        sched = checkpoint['scheduler_state_dict']
+        if sched.get('total_steps') == self.scheduler.total_steps:
+            self.scheduler.load_state_dict(sched)
+        else:  # run length changed: keep the step count, use the schedule planned for the new length
+            self.scheduler.last_epoch = sched['last_epoch']
         if checkpoint.get('scaler_state_dict') is not None:
             self.scaler.load_state_dict(checkpoint['scaler_state_dict'])
         self.best_val_loss = checkpoint.get('best_val_loss', checkpoint.get('val_loss', float('inf')))
@@ -583,7 +632,8 @@ class GPTTrainer:
 
     def train(self, max_epochs: int, save_dir: str = 'checkpoints', resume_from: str | None = None) -> list[dict[str, float]]:
         os.makedirs(save_dir, exist_ok=True)
-        self.scheduler = torch.optim.lr_scheduler.OneCycleLR(self.optimizer, max_lr=self.optimizer.param_groups[0]['lr'], total_steps=self.total_steps * max_epochs, pct_start=self.pct_start, anneal_strategy='cos', cycle_momentum=True, base_momentum=0.85, max_momentum=0.95, div_factor=25.0, final_div_factor=1e4, three_phase=False)
+        self.pct_start = _warmup_fraction(self.warmup_steps, self.total_steps * max_epochs)
+        self.scheduler = torch.optim.lr_scheduler.OneCycleLR(self.optimizer, max_lr=self.learning_rate, total_steps=self.total_steps * max_epochs, pct_start=self.pct_start, anneal_strategy='cos', cycle_momentum=True, base_momentum=0.85, max_momentum=0.95, div_factor=25.0, final_div_factor=1e4, three_phase=False)
         start_epoch = self._load_checkpoint(resume_from) if resume_from else 0
         history: list[dict[str, float]] = []
         metrics_path = os.path.join(save_dir, 'metrics.jsonl')
@@ -652,6 +702,7 @@ class GPTTrainer:
         }
         path = os.path.join(save_dir, f'checkpoint_epoch_{epoch}.pt')
         torch.save(ckpt, path)
+        self.best_checkpoint_path = path
 
     @torch.no_grad()
     def _validate(self) -> tuple[float, float]:
@@ -689,6 +740,8 @@ class CreateLLM:
         os.makedirs(save_dir, exist_ok=True)
         processor.save_tokenizer(os.path.join(save_dir, 'tokenizer.pt'))
         trainer.train(max_epochs=epochs, save_dir=save_dir)
+        if trainer.best_checkpoint_path:  # the last epoch may not be the best one
+            model.load_state_dict(torch.load(trainer.best_checkpoint_path, map_location=device, weights_only=True)['model_state_dict'])
         return cls(model, processor)
 
     @classmethod
@@ -703,10 +756,15 @@ class CreateLLM:
         return cls(model, processor)
 
     def generate(self, prompt: str, max_new_tokens: int = 100, **sampling_kwargs) -> str:
-        ids = self.processor.encode(prompt)
-        x = torch.tensor([ids], dtype=torch.long, device=device)
-        y = self.model.generate(x, max_new_tokens=max_new_tokens, **sampling_kwargs)
-        return self.processor.decode(y[0].tolist())
+        return _generate_text(self.model, self.processor, prompt, max_new_tokens, **sampling_kwargs)
+
+
+def _generate_text(model: GPTLanguageModel, processor: TextFileProcessor, prompt: str, max_new_tokens: int, **sampling_kwargs) -> str:
+    banned = [[i] for i in processor.special_token_ids()]
+    sampling_kwargs['bad_words_ids'] = banned + list(sampling_kwargs.get('bad_words_ids') or [])
+    x = torch.tensor([processor.encode(prompt)], dtype=torch.long, device=next(model.parameters()).device)
+    y = model.generate(x, max_new_tokens=max_new_tokens, **sampling_kwargs)
+    return processor.decode(y[0].tolist())
 
 
 def benchmark_generation(model: GPTLanguageModel, prompt_ids: torch.Tensor, max_new_tokens: int = 64, use_cache: bool = True, seed: int = 1337) -> dict[str, float]:
@@ -744,10 +802,7 @@ def create_fastapi_app(model: GPTLanguageModel, processor: TextFileProcessor):
 
     @app.post('/generate')
     def generate(req: GenReq):
-        ids = processor.encode(req.prompt)
-        x = torch.tensor([ids], dtype=torch.long, device=device)
-        y = model.generate(x, max_new_tokens=req.max_new_tokens)
-        return {'text': processor.decode(y[0].tolist())}
+        return {'text': _generate_text(model, processor, req.prompt, req.max_new_tokens)}
 
     return app
 
@@ -827,6 +882,7 @@ def _build_model_from_checkpoint(checkpoint: dict[str, Any], tokenizer_size: int
 
 
 def main():
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
     parser = _build_arg_parser()
     args = parser.parse_args()
 
@@ -862,10 +918,7 @@ def main():
         proc = TextFileProcessor()
         proc.load_tokenizer(args.tokenizer_path)
         model = _build_model_from_checkpoint(checkpoint, proc.vocab_size()).to(device)
-        ids = proc.encode(args.prompt)
-        x = torch.tensor([ids], dtype=torch.long, device=device)
-        y = model.generate(x, max_new_tokens=args.max_new_tokens, temperature=args.temperature, top_k=args.top_k, top_p=args.top_p, min_p=args.min_p, use_cache=args.use_cache)
-        print(proc.decode(y[0].tolist()))
+        print(_generate_text(model, proc, args.prompt, args.max_new_tokens, temperature=args.temperature, top_k=args.top_k, top_p=args.top_p, min_p=args.min_p, use_cache=args.use_cache))
 
     elif args.command == 'benchmark':
         checkpoint = torch.load(args.checkpoint, map_location='cpu', weights_only=True)
