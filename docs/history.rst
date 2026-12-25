@@ -45,7 +45,8 @@ Fixed
   checkpoint's
 * LoRA adapters were randomly initialized instead of starting at zero; new
   ``mark_only_lora_as_trainable()`` freezes everything else for fine-tuning
-* TorchScript and ONNX export
+* ONNX export, and TorchScript export on PyTorch versions that still include
+  TorchScript (newer versions raise a clear error pointing to ONNX)
 * Importing createllm configured the root logger and reset PyTorch's random
   seed; generation no longer prints a progress bar
 * BPE training failed on small files and on lines longer than about 4,000

@@ -547,6 +547,8 @@ class GPTLanguageModel(nn.Module):
         return torch.randint(0, self.config.vocab_size, (1, min(8, self.config.block_size)), dtype=torch.long, device=next(self.parameters()).device)
 
     def export_torchscript(self, path: str):
+        if not hasattr(torch.jit, 'trace'):
+            raise RuntimeError(f'TorchScript is not available in PyTorch {torch.__version__}; use export_onnx() instead')
         self.eval()
         torch.jit.trace(_LogitsOnly(self), (self._export_dummy_input(),)).save(path)
 

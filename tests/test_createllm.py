@@ -263,6 +263,7 @@ def test_lora_adapters_start_as_identity_and_can_train_alone():
     assert trainable and all("lora_" in n for n in trainable)
 
 
+@pytest.mark.skipif(not hasattr(torch.jit, "trace"), reason="TorchScript removed from this PyTorch version")
 def test_torchscript_export_roundtrip(tmp_path):
     model = GPTLanguageModel(ModelConfig(vocab_size=32, n_embd=32, n_layer=1, n_head=4, block_size=8))
     path = tmp_path / "model.pt"
