@@ -1,0 +1,20 @@
+:orphan:
+
+.. meta::
+   :robots: noindex
+
+Page not found
+==============
+
+Sorry, this page doesn't exist. It may have moved when the documentation was
+reorganized.
+
+Try one of these instead:
+
+* :doc:`index`: what createllm is, with a 30-second quickstart
+* :doc:`installation`: install with pip
+* :doc:`usage`: the full usage guide
+* :doc:`examples`: complete, copy-paste recipes
+* :doc:`api`: the API reference
+
+Or search the docs with the box in the sidebar.
