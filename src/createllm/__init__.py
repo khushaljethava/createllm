@@ -2,15 +2,16 @@
 
 __author__ = """Khushal Jethava"""
 __email__ = "khushaljethwa14@gmail.com"
-__version__ = "0.1.9"
+__version__ = "0.2.0"
 
-from .createllm import GPTLanguageModel, GPTTrainer, ModelConfig, TextDataset, TextFileProcessor, main
+from .createllm import CreateLLM, GPTLanguageModel, GPTTrainer, ModelConfig, TextDataset, TextFileProcessor, main
 
 __all__ = [
+    'CreateLLM',
+    'GPTLanguageModel',
+    'GPTTrainer',
     'ModelConfig',
     'TextDataset',
     'TextFileProcessor',
-    'GPTLanguageModel',
-    'GPTTrainer',
     'main',
 ]

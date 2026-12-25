@@ -108,3 +108,6 @@ ENV/
 .vscode/
 .idea/
 
+
+# example run output
+examples/checkpoints/

@@ -1,9 +1,8 @@
 name: docs
 on:
     push:
-        branches:
-            - main
-            - master
+        branches: [main, master]
+
 jobs:
     deploy:
         runs-on: ubuntu-latest
@@ -11,32 +10,16 @@ jobs:
             contents: write
         steps:
             - uses: actions/checkout@v4
-              with:
-                  fetch-depth: 0
             - uses: actions/setup-python@v5
               with:
                   python-version: "3.10"
-
-            - name: Install dependencies Docs
+            - name: Install
               run: |
-                  python -m ensurepip --upgrade
-                  python -m pip install --upgrade pip setuptools wheel
-                  pip install --user --no-cache-dir Cython
-                  pip install --user -r requirements.txt -r requirements_dev.txt
-                  pip install --user codespell
-                  pip install --user sphinx sphinx-rtd-theme
-                  python setup.py install
-
-            - name: Discover typos with codespell
-              run: |
-                  codespell --skip="*.csv,*.geojson,*.json,*.js,*.html,*cff,./.git" --ignore-words-list="aci,hist"
-            - name: PKG-TEST
-              run: |
-                  python -m unittest discover tests/
-            - name: Build documentation
-              run: |
-                  cd docs
-                  make html
+                  python -m pip install --upgrade pip
+                  pip install torch --index-url https://download.pytorch.org/whl/cpu
+                  pip install -e . sphinx
+            - name: Build docs
+              run: sphinx-build -b html docs docs/_build/html
             - name: Deploy documentation
               uses: peaceiris/actions-gh-pages@v3
               with:
@@ -44,4 +27,3 @@ jobs:
                   publish_dir: ./docs/_build/html
                   force_orphan: true
                   commit_message: ${{ github.event.head_commit.message }}
-

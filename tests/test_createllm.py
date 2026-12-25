@@ -1,5 +1,3 @@
-#!/usr/bin/env python
-
 import os
 
 import pytest
@@ -46,6 +44,19 @@ def test_tokenizer_save_load(tmp_path):
     q = TextFileProcessor()
     q.load_tokenizer(str(tok))
     assert q.decode(q.encode("abc")) == "abc"
+
+
+def test_bpe_tokenizer_save_load(tmp_path):
+    pytest.importorskip("sentencepiece")
+    text = "the quick brown fox jumps over the lazy dog. " * 50
+    p = TextFileProcessor()
+    p.tokenize(text, tokenizer_type="bpe", bpe_vocab_size=60)
+    tok = tmp_path / "tokenizer.pt"
+    p.save_tokenizer(str(tok))
+    q = TextFileProcessor()
+    q.load_tokenizer(str(tok))
+    assert q.tokenizer_type == "bpe"
+    assert q.decode(q.encode("the lazy dog")) == "the lazy dog"
 
 
 def test_model_forward_pass():
@@ -114,6 +125,47 @@ def test_benchmark_generation_runs():
     x = torch.randint(0, config.vocab_size, (1, 4))
     stats = benchmark_generation(model, x, max_new_tokens=4, use_cache=True)
     assert stats["new_tokens"] >= 1
+
+
+def test_onnx_export(tmp_path):
+    onnx = pytest.importorskip("onnx")
+    config = ModelConfig(vocab_size=64, n_embd=32, n_layer=1, n_head=4, block_size=16)
+    model = GPTLanguageModel(config)
+    path = tmp_path / "model.onnx"
+    model.export_onnx(str(path))
+    onnx.checker.check_model(onnx.load(str(path)))
+
+
+def test_trainer_seed_param():
+    config = ModelConfig(vocab_size=32, n_embd=32, n_layer=1, n_head=4, block_size=8)
+    model = GPTLanguageModel(config)
+    data = torch.randint(0, 32, (100,))
+    trainer = GPTTrainer(model, data, data, config, batch_size=8, seed=123)
+    assert trainer is not None
+
+
+def test_no_import_time_seed():
+    import inspect
+
+    import createllm.createllm as m
+
+    src = inspect.getsource(m)
+    head = src.split("class ModelConfig")[0]
+    assert "torch.manual_seed" not in head
+
+
+def test_createllm_end_to_end(tmp_path):
+    from createllm.createllm import CreateLLM
+
+    corpus = tmp_path / "corpus.txt"
+    corpus.write_text("hello world. " * 200, encoding="utf-8")
+    save_dir = tmp_path / "ckpt"
+    llm = CreateLLM.train(str(corpus), epochs=1, save_dir=str(save_dir), n_embd=32, block_size=16, n_layer=1, n_head=4, batch_size=8)
+    out = llm.generate("hello", max_new_tokens=5)
+    assert isinstance(out, str) and len(out) >= len("hello")
+    llm2 = CreateLLM.load(str(save_dir))
+    out2 = llm2.generate("hello", max_new_tokens=5)
+    assert isinstance(out2, str)
 
 
 def test_cli_parser_commands():
