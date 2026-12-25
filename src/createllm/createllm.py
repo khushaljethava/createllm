@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import argparse
 import json
 import logging
@@ -679,7 +677,7 @@ class CreateLLM:
         self.processor = processor
 
     @classmethod
-    def train(cls, input_file: str, epochs: int = 5, save_dir: str = 'checkpoints', tokenizer_type: str = 'char', n_embd: int = 384, block_size: int = 256, n_layer: int = 4, n_head: int = 4, dropout: float = 0.2, batch_size: int = 64, learning_rate: float = 3e-4, seed: int | None = 1337) -> CreateLLM:
+    def train(cls, input_file: str, epochs: int = 5, save_dir: str = 'checkpoints', tokenizer_type: str = 'char', n_embd: int = 384, block_size: int = 256, n_layer: int = 4, n_head: int = 4, dropout: float = 0.2, batch_size: int = 64, learning_rate: float = 3e-4, seed: int | None = 1337) -> 'CreateLLM':
         processor = TextFileProcessor(input_file)
         text = processor.read_file()
         if text is None:
@@ -694,7 +692,7 @@ class CreateLLM:
         return cls(model, processor)
 
     @classmethod
-    def load(cls, save_dir: str) -> CreateLLM:
+    def load(cls, save_dir: str) -> 'CreateLLM':
         processor = TextFileProcessor()
         processor.load_tokenizer(os.path.join(save_dir, 'tokenizer.pt'))
         ckpts = sorted(glob(os.path.join(save_dir, 'checkpoint_epoch_*.pt')), key=lambda p: int(Path(p).stem.rsplit('_', 1)[-1]))

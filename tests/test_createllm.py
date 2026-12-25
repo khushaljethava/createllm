@@ -168,6 +168,21 @@ def test_createllm_end_to_end(tmp_path):
     assert isinstance(out2, str)
 
 
+def test_fastapi_generate_endpoint():
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+
+    from createllm.createllm import create_fastapi_app
+
+    p = TextFileProcessor()
+    _, _, vocab, _, _ = p.tokenize("hello world " * 20)
+    model = GPTLanguageModel(ModelConfig(vocab_size=vocab, n_embd=32, n_layer=1, n_head=4, block_size=16))
+    r = TestClient(create_fastapi_app(model, p)).post("/generate", json={"prompt": "hello", "max_new_tokens": 3})
+    assert r.status_code == 200, r.text
+    assert r.json()["text"].startswith("hello")
+
+
 def test_cli_parser_commands():
     parser = _build_arg_parser()
     tr = parser.parse_args(["train", "--input-file", "data.txt", "--config", "cfg.json"])

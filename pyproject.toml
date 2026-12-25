@@ -41,6 +41,7 @@ dev = [
     "build",
     "codespell",
     "coverage",
+    "httpx",  # fastapi TestClient
     "pytest",
     "ruff",
     "sphinx",
