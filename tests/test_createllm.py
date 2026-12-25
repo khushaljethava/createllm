@@ -267,7 +267,8 @@ def test_lora_adapters_start_as_identity_and_can_train_alone():
 def test_torchscript_export_roundtrip(tmp_path):
     model = GPTLanguageModel(ModelConfig(vocab_size=32, n_embd=32, n_layer=1, n_head=4, block_size=8))
     path = tmp_path / "model.pt"
-    model.export_torchscript(str(path))
+    with pytest.warns(DeprecationWarning):
+        model.export_torchscript(str(path))
     loaded = torch.jit.load(str(path))
     assert loaded(torch.randint(0, 32, (1, 5))).shape == (1, 5, 32)
 

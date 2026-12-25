@@ -4,6 +4,7 @@ import logging
 import math
 import os
 import tempfile
+import warnings
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 from dataclasses import asdict, dataclass
@@ -547,6 +548,8 @@ class GPTLanguageModel(nn.Module):
         return torch.randint(0, self.config.vocab_size, (1, min(8, self.config.block_size)), dtype=torch.long, device=next(self.parameters()).device)
 
     def export_torchscript(self, path: str):
+        """Deprecated: PyTorch has removed TorchScript. Use export_onnx() instead."""
+        warnings.warn('export_torchscript() is deprecated and will be removed; use export_onnx()', DeprecationWarning, stacklevel=2)
         if not hasattr(torch.jit, 'trace'):
             raise RuntimeError(f'TorchScript is not available in PyTorch {torch.__version__}; use export_onnx() instead')
         self.eval()
