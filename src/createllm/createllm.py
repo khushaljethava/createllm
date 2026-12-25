@@ -1,30 +1,33 @@
+from __future__ import annotations
+
 import argparse
 import json
 import logging
 import math
 import os
 import tempfile
+from collections.abc import Sequence
 from contextlib import nullcontext
 from dataclasses import asdict, dataclass
 from glob import glob
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable
 
 import numpy as np
 import torch
-import torch.nn as nn
+from torch import nn
 from torch.nn import functional as F
 from torch.utils.data import DataLoader, Dataset, IterableDataset
 from tqdm import tqdm
 
 try:
     import sentencepiece as spm
-except Exception:  # optional dependency
+except ImportError:  # optional dependency
     spm = None
 
 try:
     import yaml
-except Exception:  # optional dependency
+except ImportError:  # optional dependency
     yaml = None
 
 # Setup logging
@@ -82,7 +85,7 @@ class TextDataset(Dataset):
             return 1
         return max(0, len(self.data) - self.block_size)
 
-    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, torch.Tensor]:
+    def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor]:
         if len(self.data) <= self.block_size:
             x = torch.zeros(self.block_size, dtype=self.data.dtype)
             y = torch.zeros(self.block_size, dtype=self.data.dtype)
@@ -97,7 +100,7 @@ class TextDataset(Dataset):
 class StreamingTextDataset(IterableDataset):
     """Simple streaming dataset from file(s) with optional shuffle buffer."""
 
-    def __init__(self, file_paths: Sequence[str], encode_fn: Callable[[str], List[int]], block_size: int, chunk_size: int = 1024 * 1024, shuffle_buffer: int = 0):
+    def __init__(self, file_paths: Sequence[str], encode_fn: Callable[[str], list[int]], block_size: int, chunk_size: int = 1024 * 1024, shuffle_buffer: int = 0):
         self.file_paths = list(file_paths)
         self.encode_fn = encode_fn
         self.block_size = block_size
@@ -106,7 +109,7 @@ class StreamingTextDataset(IterableDataset):
 
     def __iter__(self):
         rng = np.random.default_rng(1337)
-        buffer: List[Tuple[torch.Tensor, torch.Tensor]] = []
+        buffer: list[tuple[torch.Tensor, torch.Tensor]] = []
         for path in self.file_paths:
             with open(path, 'r', encoding='utf-8') as f:
                 text = f.read(self.chunk_size)
@@ -156,18 +159,18 @@ class TextFileProcessor:
         self.sp_model = None
         self.special_tokens = {'<pad>': 0, '<unk>': 1, '<s>': 2, '</s>': 3, '<mask>': 4}
 
-    def read_file(self) -> Optional[str]:
+    def read_file(self) -> str | None:
         if not self.file_path:
             return None
         try:
             with open(self.file_path, 'r', encoding='utf-8') as f:
                 return f.read()
-        except Exception as e:
+        except (OSError, UnicodeDecodeError) as e:
             logger.error(f'Error reading file {self.file_path}: {e}')
             return None
 
     def read_files(self, file_patterns: Sequence[str]) -> str:
-        files: List[str] = []
+        files: list[str] = []
         for p in file_patterns:
             files.extend(sorted(glob(p)))
         contents = []
@@ -196,6 +199,7 @@ class TextFileProcessor:
                         model_prefix=model_prefix,
                         vocab_size=bpe_vocab_size,
                         model_type='bpe',
+                        hard_vocab_limit=False,  # small corpora: shrink vocab instead of crashing
                         bos_id=2,
                         eos_id=3,
                         pad_id=0,
@@ -208,7 +212,7 @@ class TextFileProcessor:
                     return data[:n], data[n:], int(self.sp_model.get_piece_size()), self.encode, self.decode
 
         # char fallback
-        chars = sorted(list(set(text)))
+        chars = sorted(set(text))
         vocab_size = len(chars) + len(self.special_tokens)
         self.stoi = {**self.special_tokens, **{ch: i + len(self.special_tokens) for i, ch in enumerate(chars)}}
         self.itos = {i: ch for ch, i in self.stoi.items()}
@@ -216,14 +220,14 @@ class TextFileProcessor:
         n = int(0.9 * len(data))
         return data[:n], data[n:], vocab_size, self.encode, self.decode
 
-    def encode(self, text: str) -> List[int]:
+    def encode(self, text: str) -> list[int]:
         if self.tokenizer_type == 'bpe' and self.sp_model is not None:
             return list(self.sp_model.encode(text, out_type=int))
         if self.stoi is None:
             raise ValueError('Tokenizer not initialized')
         return [self.stoi.get(c, self.stoi['<unk>']) for c in text]
 
-    def decode(self, token_ids: List[int]) -> str:
+    def decode(self, token_ids: list[int]) -> str:
         if self.tokenizer_type == 'bpe' and self.sp_model is not None:
             return self.sp_model.decode(token_ids)
         if self.itos is None:
@@ -233,17 +237,18 @@ class TextFileProcessor:
     def save_tokenizer(self, path: str):
         payload = {'tokenizer_type': self.tokenizer_type}
         if self.tokenizer_type == 'bpe' and self.sp_model is not None:
-            payload['spm_model'] = bytes(self.sp_model.serialized_model_proto())
+            # uint8 tensor, not bytes: bytes don't load under torch.load(weights_only=True)
+            payload['spm_model'] = torch.frombuffer(bytearray(self.sp_model.serialized_model_proto()), dtype=torch.uint8)
         else:
             payload['stoi'] = self.stoi
             payload['itos'] = self.itos
         torch.save(payload, path)
 
     def load_tokenizer(self, path: str):
-        payload = torch.load(path, map_location='cpu')
+        payload = torch.load(path, map_location='cpu', weights_only=True)
         self.tokenizer_type = payload.get('tokenizer_type', 'char')
         if self.tokenizer_type == 'bpe' and payload.get('spm_model') is not None and spm is not None:
-            self.sp_model = spm.SentencePieceProcessor(model_proto=payload['spm_model'])
+            self.sp_model = spm.SentencePieceProcessor(model_proto=payload['spm_model'].numpy().tobytes())
         else:
             self.tokenizer_type = 'char'
             self.stoi = payload['stoi']
@@ -279,7 +284,7 @@ class MultiHeadAttention(nn.Module):
         self.proj = linear(config.n_embd, config.n_embd)
         self.dropout = nn.Dropout(config.dropout)
 
-    def forward(self, x: torch.Tensor, past_kv: Optional[Tuple[torch.Tensor, torch.Tensor]] = None, use_cache: bool = False):
+    def forward(self, x: torch.Tensor, past_kv: tuple[torch.Tensor, torch.Tensor] | None = None, use_cache: bool = False):
         b, t, c = x.shape
         q = self.query(x).view(b, t, self.n_head, self.head_size).transpose(1, 2)
         k = self.key(x).view(b, t, self.n_head, self.head_size).transpose(1, 2)
@@ -305,7 +310,7 @@ class Block(nn.Module):
         self.attn = MultiHeadAttention(config)
         self.mlp = nn.Sequential(nn.Linear(config.n_embd, 4 * config.n_embd), nn.GELU(), nn.Linear(4 * config.n_embd, config.n_embd), nn.Dropout(config.dropout))
 
-    def forward(self, x: torch.Tensor, past_kv: Optional[Tuple[torch.Tensor, torch.Tensor]] = None, use_cache: bool = False):
+    def forward(self, x: torch.Tensor, past_kv: tuple[torch.Tensor, torch.Tensor] | None = None, use_cache: bool = False):
         attn_out, present = self.attn(self.ln1(x), past_kv=past_kv, use_cache=use_cache)
         x = x + attn_out
         x = x + self.mlp(self.ln2(x))
@@ -334,8 +339,8 @@ class GPTLanguageModel(nn.Module):
             nn.init.ones_(base.weight)
             nn.init.zeros_(base.bias)
 
-    def forward(self, idx: torch.Tensor, targets: Optional[torch.Tensor] = None, past_key_values: Optional[List[Tuple[torch.Tensor, torch.Tensor]]] = None, use_cache: bool = False):
-        b, t = idx.shape
+    def forward(self, idx: torch.Tensor, targets: torch.Tensor | None = None, past_key_values: list[tuple[torch.Tensor, torch.Tensor]] | None = None, use_cache: bool = False):
+        _b, t = idx.shape
         if t > self.config.block_size:
             raise ValueError(f'Input sequence length {t} exceeds block_size {self.config.block_size}.')
 
@@ -364,11 +369,11 @@ class GPTLanguageModel(nn.Module):
         self,
         logits: torch.Tensor,
         generated: torch.Tensor,
-        top_k: Optional[int],
-        top_p: Optional[float],
-        min_p: Optional[float],
+        top_k: int | None,
+        top_p: float | None,
+        min_p: float | None,
         no_repeat_ngram_size: int,
-        bad_words_ids: Optional[List[List[int]]],
+        bad_words_ids: list[list[int]] | None,
         frequency_penalty: float,
         presence_penalty: float,
     ) -> torch.Tensor:
@@ -431,14 +436,14 @@ class GPTLanguageModel(nn.Module):
         idx: torch.Tensor,
         max_new_tokens: int,
         temperature: float = 1.0,
-        top_k: Optional[int] = None,
-        top_p: Optional[float] = None,
+        top_k: int | None = None,
+        top_p: float | None = None,
         repetition_penalty: float = 1.0,
-        eos_token_id: Optional[int] = None,
+        eos_token_id: int | None = None,
         use_cache: bool = True,
-        min_p: Optional[float] = None,
+        min_p: float | None = None,
         no_repeat_ngram_size: int = 0,
-        bad_words_ids: Optional[List[List[int]]] = None,
+        bad_words_ids: list[list[int]] | None = None,
         frequency_penalty: float = 0.0,
         presence_penalty: float = 0.0,
     ) -> torch.Tensor:
@@ -489,14 +494,14 @@ class GPTLanguageModel(nn.Module):
         torch.save(self.state_dict(), path)
 
     def load_model(self, path: str):
-        self.load_state_dict(torch.load(path, map_location=device))
+        self.load_state_dict(torch.load(path, map_location=device, weights_only=True))
 
     def save_lora_adapters(self, path: str):
         lora_state = {k: v for k, v in self.state_dict().items() if 'lora_' in k}
         torch.save(lora_state, path)
 
     def load_lora_adapters(self, path: str):
-        state = torch.load(path, map_location='cpu')
+        state = torch.load(path, map_location='cpu', weights_only=True)
         self.load_state_dict(state, strict=False)
 
     def export_torchscript(self, path: str):
@@ -534,8 +539,8 @@ class GPTTrainer:
         accumulation_steps: int = 1,
         num_workers: int = 0,
         use_amp: bool = True,
-        log_dir: Optional[str] = None,
-        seed: Optional[int] = 1337,
+        log_dir: str | None = None,
+        seed: int | None = 1337,
     ):
         if seed is not None:
             torch.manual_seed(seed)
@@ -560,7 +565,7 @@ class GPTTrainer:
                 from torch.utils.tensorboard import SummaryWriter
 
                 self.writer = SummaryWriter(log_dir=log_dir)
-            except Exception:
+            except ImportError:
                 logger.warning('TensorBoard not available; continuing without experiment writer')
 
     @staticmethod
@@ -568,7 +573,7 @@ class GPTTrainer:
         return float(math.exp(min(loss_value, 20.0)))
 
     def _load_checkpoint(self, checkpoint_path: str) -> int:
-        checkpoint = torch.load(checkpoint_path, map_location=device)
+        checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=True)
         self.model.load_state_dict(checkpoint['model_state_dict'])
         self.optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
         self.scheduler.load_state_dict(checkpoint['scheduler_state_dict'])
@@ -578,11 +583,11 @@ class GPTTrainer:
         self.patience_counter = checkpoint.get('patience_counter', 0)
         return int(checkpoint.get('epoch', -1)) + 1
 
-    def train(self, max_epochs: int, save_dir: str = 'checkpoints', resume_from: Optional[str] = None) -> List[Dict[str, float]]:
+    def train(self, max_epochs: int, save_dir: str = 'checkpoints', resume_from: str | None = None) -> list[dict[str, float]]:
         os.makedirs(save_dir, exist_ok=True)
         self.scheduler = torch.optim.lr_scheduler.OneCycleLR(self.optimizer, max_lr=self.optimizer.param_groups[0]['lr'], total_steps=self.total_steps * max_epochs, pct_start=self.pct_start, anneal_strategy='cos', cycle_momentum=True, base_momentum=0.85, max_momentum=0.95, div_factor=25.0, final_div_factor=1e4, three_phase=False)
         start_epoch = self._load_checkpoint(resume_from) if resume_from else 0
-        history: List[Dict[str, float]] = []
+        history: list[dict[str, float]] = []
         metrics_path = os.path.join(save_dir, 'metrics.jsonl')
         self.optimizer.zero_grad(set_to_none=True)
         for epoch in range(start_epoch, max_epochs):
@@ -651,7 +656,7 @@ class GPTTrainer:
         torch.save(ckpt, path)
 
     @torch.no_grad()
-    def _validate(self) -> Tuple[float, float]:
+    def _validate(self) -> tuple[float, float]:
         self.model.eval()
         total_loss = 0.0
         for xb, yb in self.val_loader:
@@ -674,7 +679,7 @@ class CreateLLM:
         self.processor = processor
 
     @classmethod
-    def train(cls, input_file: str, epochs: int = 5, save_dir: str = 'checkpoints', tokenizer_type: str = 'char', n_embd: int = 384, block_size: int = 256, n_layer: int = 4, n_head: int = 4, dropout: float = 0.2, batch_size: int = 64, learning_rate: float = 3e-4, seed: Optional[int] = 1337) -> 'CreateLLM':
+    def train(cls, input_file: str, epochs: int = 5, save_dir: str = 'checkpoints', tokenizer_type: str = 'char', n_embd: int = 384, block_size: int = 256, n_layer: int = 4, n_head: int = 4, dropout: float = 0.2, batch_size: int = 64, learning_rate: float = 3e-4, seed: int | None = 1337) -> CreateLLM:
         processor = TextFileProcessor(input_file)
         text = processor.read_file()
         if text is None:
@@ -689,13 +694,13 @@ class CreateLLM:
         return cls(model, processor)
 
     @classmethod
-    def load(cls, save_dir: str) -> 'CreateLLM':
+    def load(cls, save_dir: str) -> CreateLLM:
         processor = TextFileProcessor()
         processor.load_tokenizer(os.path.join(save_dir, 'tokenizer.pt'))
         ckpts = sorted(glob(os.path.join(save_dir, 'checkpoint_epoch_*.pt')), key=lambda p: int(Path(p).stem.rsplit('_', 1)[-1]))
         if not ckpts:
             raise FileNotFoundError(f'No checkpoints found in {save_dir}')
-        checkpoint = torch.load(ckpts[-1], map_location='cpu')
+        checkpoint = torch.load(ckpts[-1], map_location='cpu', weights_only=True)
         model = _build_model_from_checkpoint(checkpoint, processor.vocab_size())
         return cls(model, processor)
 
@@ -706,7 +711,7 @@ class CreateLLM:
         return self.processor.decode(y[0].tolist())
 
 
-def benchmark_generation(model: GPTLanguageModel, prompt_ids: torch.Tensor, max_new_tokens: int = 64, use_cache: bool = True, seed: int = 1337) -> Dict[str, float]:
+def benchmark_generation(model: GPTLanguageModel, prompt_ids: torch.Tensor, max_new_tokens: int = 64, use_cache: bool = True, seed: int = 1337) -> dict[str, float]:
     torch.manual_seed(seed)
     start = torch.cuda.Event(enable_timing=True) if torch.cuda.is_available() else None
     end = torch.cuda.Event(enable_timing=True) if torch.cuda.is_available() else None
@@ -723,7 +728,7 @@ def benchmark_generation(model: GPTLanguageModel, prompt_ids: torch.Tensor, max_
         out = model.generate(prompt_ids, max_new_tokens=max_new_tokens, use_cache=use_cache)
         elapsed_ms = (time.time() - t0) * 1000
     total_tokens = out.shape[1] - prompt_ids.shape[1]
-    return {'elapsed_ms': float(elapsed_ms), 'new_tokens': float(total_tokens), 'tok_per_s': float((total_tokens / max(1e-6, elapsed_ms / 1000.0)))}
+    return {'elapsed_ms': float(elapsed_ms), 'new_tokens': float(total_tokens), 'tok_per_s': float(total_tokens / max(1e-6, elapsed_ms / 1000.0))}
 
 
 def create_fastapi_app(model: GPTLanguageModel, processor: TextFileProcessor):
@@ -749,7 +754,7 @@ def create_fastapi_app(model: GPTLanguageModel, processor: TextFileProcessor):
     return app
 
 
-def _load_config_file(path: str) -> Dict[str, Any]:
+def _load_config_file(path: str) -> dict[str, Any]:
     ext = Path(path).suffix.lower()
     with open(path, 'r', encoding='utf-8') as f:
         if ext == '.json':
@@ -806,19 +811,19 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _build_model_from_checkpoint(checkpoint: Dict[str, Any], tokenizer_size: int) -> GPTLanguageModel:
+def _build_model_from_checkpoint(checkpoint: dict[str, Any], tokenizer_size: int) -> GPTLanguageModel:
     if 'model_config' in checkpoint:
         cfg = checkpoint['model_config']
         cfg['vocab_size'] = tokenizer_size
         config = ModelConfig(**cfg)
     else:
-        state_dict = checkpoint['model_state_dict'] if 'model_state_dict' in checkpoint else checkpoint
+        state_dict = checkpoint.get('model_state_dict', checkpoint)
         n_embd = state_dict['token_embedding_table.weight'].shape[1]
         block_size = state_dict['position_embedding_table.weight'].shape[0]
         n_layer = len([k for k in state_dict if k.startswith('blocks.') and k.endswith('ln1.weight')])
         config = ModelConfig(vocab_size=tokenizer_size, n_embd=n_embd, block_size=block_size, n_layer=n_layer, n_head=4)
     model = GPTLanguageModel(config).to(device)
-    state = checkpoint['model_state_dict'] if 'model_state_dict' in checkpoint else checkpoint
+    state = checkpoint.get('model_state_dict', checkpoint)
     model.load_state_dict(state)
     return model
 
@@ -855,7 +860,7 @@ def main():
         logger.info(f'Training complete: epochs={len(history)}')
 
     elif args.command == 'generate':
-        checkpoint = torch.load(args.checkpoint, map_location='cpu')
+        checkpoint = torch.load(args.checkpoint, map_location='cpu', weights_only=True)
         proc = TextFileProcessor()
         proc.load_tokenizer(args.tokenizer_path)
         model = _build_model_from_checkpoint(checkpoint, proc.vocab_size()).to(device)
@@ -865,7 +870,7 @@ def main():
         print(proc.decode(y[0].tolist()))
 
     elif args.command == 'benchmark':
-        checkpoint = torch.load(args.checkpoint, map_location='cpu')
+        checkpoint = torch.load(args.checkpoint, map_location='cpu', weights_only=True)
         proc = TextFileProcessor()
         proc.load_tokenizer(args.tokenizer_path)
         model = _build_model_from_checkpoint(checkpoint, proc.vocab_size()).to(device)

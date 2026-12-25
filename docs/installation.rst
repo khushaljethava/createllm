@@ -47,7 +47,6 @@ For development or testing purposes, install with additional dependencies:
 
 This will install additional packages:
 * coverage - for testing coverage
-* mypy - for type checking
 * pytest - for running tests
 * ruff - for linting
 

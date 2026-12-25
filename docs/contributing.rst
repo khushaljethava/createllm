@@ -29,7 +29,6 @@ Install the package in development mode with all dependencies:
 
 This will install:
 * coverage - for testing coverage
-* mypy - for type checking
 * pytest - for running tests
 * ruff - for linting
 
@@ -68,7 +67,7 @@ Development Guidelines
 * Update documentation for new features
 * Add docstrings following Google style
 * Include examples in docstrings
-* Update README.md and README.rst if needed
+* Update README.md if needed
 
 4. Git Workflow
 ~~~~~~~~~~~~
@@ -220,7 +219,6 @@ Release Process
 
 * Update version in:
   - pyproject.toml
-  - setup.py
   - __init__.py
 * Follow semantic versioning
 

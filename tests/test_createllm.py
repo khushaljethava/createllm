@@ -1,5 +1,3 @@
-#!/usr/bin/env python
-
 import os
 
 import pytest
@@ -46,6 +44,19 @@ def test_tokenizer_save_load(tmp_path):
     q = TextFileProcessor()
     q.load_tokenizer(str(tok))
     assert q.decode(q.encode("abc")) == "abc"
+
+
+def test_bpe_tokenizer_save_load(tmp_path):
+    pytest.importorskip("sentencepiece")
+    text = "the quick brown fox jumps over the lazy dog. " * 50
+    p = TextFileProcessor()
+    p.tokenize(text, tokenizer_type="bpe", bpe_vocab_size=60)
+    tok = tmp_path / "tokenizer.pt"
+    p.save_tokenizer(str(tok))
+    q = TextFileProcessor()
+    q.load_tokenizer(str(tok))
+    assert q.tokenizer_type == "bpe"
+    assert q.decode(q.encode("the lazy dog")) == "the lazy dog"
 
 
 def test_model_forward_pass():
