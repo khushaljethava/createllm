@@ -35,7 +35,7 @@ Model
 -----
 
 .. autoclass:: createllm.createllm.GPTLanguageModel
-   :members: forward, generate, save_model, load_model, export_onnx
+   :members: forward, generate, save_model, load_model, export_onnx, export_torchscript, mark_only_lora_as_trainable
 
 Training
 --------

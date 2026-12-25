@@ -129,14 +129,13 @@ doesn't expand it):
    createllm train --input-file my_data.txt --save-dir checkpoints --max-epochs 10
    createllm train --input-glob "corpus/*.txt" --tokenizer-type bpe --save-dir checkpoints
 
-Resume an interrupted run from its last checkpoint. Use the same
-``--max-epochs`` as the original run: the learning-rate schedule is planned for
-that many epochs, so a larger value fails when the schedule runs out.
+Resume an interrupted run from its last checkpoint. To train longer than
+originally planned, raise ``--max-epochs``:
 
 .. code-block:: bash
 
-   createllm train --input-file my_data.txt --save-dir checkpoints --max-epochs 10 \
-       --resume-from checkpoints/checkpoint_epoch_4.pt
+   createllm train --input-file my_data.txt --save-dir checkpoints --max-epochs 20 \
+       --resume-from checkpoints/checkpoint_epoch_9.pt
 
 Generate from a checkpoint:
 

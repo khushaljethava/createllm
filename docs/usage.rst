@@ -127,16 +127,12 @@ Parameter                  Default     Effect
 ``no_repeat_ngram_size``   ``0``       Never repeat an n-gram of this length.
 ``frequency_penalty``      ``0.0``     Penalize tokens in proportion to how often they appeared.
 ``presence_penalty``       ``0.0``     Penalize any token that has already appeared.
-``bad_words_ids``          ``None``    Token-ID sequences that must never be generated.
+``repetition_penalty``     ``1.0``     Above 1, make every token already used less likely.
+``bad_words_ids``          ``None``    Token-ID sequences that must never be generated. Padding,
+                                       unknown and boundary tokens are always blocked.
 ``eos_token_id``           ``None``    Stop when this token is generated.
 ``use_cache``              ``True``    Reuse attention keys and values for faster generation.
 =========================  ==========  ==============================================================
-
-.. note::
-
-   In version 0.2.0, cached generation becomes inaccurate once the prompt plus
-   the generated text is longer than ``block_size``. For long outputs, pass
-   ``use_cache=False``. This is fixed in an upcoming release.
 
 Checkpoints and saved files
 ---------------------------
@@ -174,7 +170,8 @@ Installing createllm adds a ``createllm`` command with three subcommands.
    Measure generation speed for ``--checkpoint`` and ``--tokenizer-path``.
 
 Run ``createllm <command> --help`` for the full list. To resume an interrupted
-run, pass ``--resume-from`` with the same ``--max-epochs`` as the original run.
+run, pass ``--resume-from`` with its last checkpoint. You can also raise
+``--max-epochs`` to train longer than originally planned.
 
 Troubleshooting
 ---------------
@@ -191,10 +188,6 @@ Output is gibberish
 Output repeats itself
    Try ``no_repeat_ngram_size=3``, a ``frequency_penalty`` around 0.3, or a
    slightly higher ``temperature``.
-
-BPE training fails with ``!sentences_.empty()``
-   sentencepiece skips lines longer than about 4,000 characters. Make sure your
-   text has line breaks, for example one paragraph per line.
 
 Training is slow
    Use a CUDA GPU if you have one: createllm uses it automatically, with mixed
