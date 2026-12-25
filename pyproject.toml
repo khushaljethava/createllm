@@ -41,10 +41,15 @@ dev = [
     "build",
     "codespell",
     "coverage",
+    "httpx",  # fastapi TestClient
     "pytest",
     "ruff",
     "sphinx",
+    "sphinx-notfound-page",
+    "sphinx-sitemap",
+    "sphinxext-opengraph",
 ]
+docs = ["sphinx", "sphinx-notfound-page", "sphinx-sitemap", "sphinxext-opengraph"]
 serve = ["fastapi", "uvicorn", "pydantic"]
 bpe = ["sentencepiece"]
 yaml = ["pyyaml"]

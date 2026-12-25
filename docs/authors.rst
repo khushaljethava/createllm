@@ -4,7 +4,7 @@ Authors
 The following people have contributed to the development of createllm:
 
 Maintainers
-----------
+-----------
 
 * Khushal Jethava (`@khushaljethava <https://github.com/khushaljethava>`_)
   - Lead developer
@@ -13,12 +13,12 @@ Maintainers
   - Email: khushaljethwa14@gmail.com
 
 Contributors
------------
+------------
 
 * None yet - be the first to contribute!
 
 Acknowledgments
--------------
+---------------
 
 * Based on the GPT architecture with modifications for custom training and ease of use
 * Inspired by various open-source language model implementations

@@ -1,98 +1,134 @@
-.. title:: Welcome to createllm
+:og:description: Train your own GPT-style language model from scratch on your own text, in Python with PyTorch. pip install createllm and train in three lines.
 
-Welcome to createllm
-=====================
+.. meta::
+   :description: createllm is a Python library to train your own GPT-style language model from scratch on your own text, with PyTorch. Install with pip and train in three lines.
+   :keywords: train LLM from scratch, train your own language model, custom LLM Python, GPT from scratch, PyTorch transformer, text generation, createllm
+
+createllm: Train Your Own GPT-Style LLM from Scratch in Python
+==============================================================
 
 .. image:: https://img.shields.io/pypi/v/createllm.svg
-    :target: https://pypi.python.org/pypi/createllm
-    :alt: PyPI version
-
-**A Python package that enables users to create and train their own Language Learning Models (LLMs) from scratch using custom datasets. This package provides a simplified approach to building, training, and deploying custom language models tailored to specific domains or use cases.**
+   :target: https://pypi.org/project/createllm/
+   :alt: PyPI version
 
 .. image:: https://img.shields.io/pypi/pyversions/createllm.svg
-    :target: https://pypi.python.org/pypi/createllm
-    :alt: Python versions
+   :target: https://pypi.org/project/createllm/
+   :alt: Supported Python versions
 
 .. image:: https://img.shields.io/pypi/l/createllm.svg
-    :target: https://pypi.python.org/pypi/createllm
-    :alt: License
+   :target: https://github.com/khushaljethava/createllm/blob/main/LICENSE
+   :alt: MIT license
 
-Contents
---------
+**createllm** is an open-source Python library for training a GPT-style language
+model **from scratch on your own text**. Point it at a text file, and it builds the
+tokenizer, trains a decoder-only transformer in PyTorch, saves checkpoints, and
+generates text. It runs on a laptop CPU for small models and on a CUDA GPU for
+bigger ones.
 
-- `Installation <installation.html>`_
-- `Usage Guide <usage.html>`_
-- `API Reference <api.html>`_
-- `Examples <examples.html>`_
-- `Contributing <contributing.html>`_
-- `Changelog <history.html>`_
+Use it to learn how large language models work end to end, to build a small
+domain-specific model, or to experiment with transformer training without
+writing the training loop yourself.
+
+Quickstart: train a language model in 30 seconds
+------------------------------------------------
+
+.. code-block:: bash
+
+   pip install createllm
+
+.. code-block:: python
+
+   from createllm import CreateLLM
+
+   llm = CreateLLM.train("my_data.txt", epochs=5)
+   print(llm.generate("Once upon a time", max_new_tokens=100))
+
+   # Later, reload the trained model without retraining:
+   llm = CreateLLM.load("checkpoints")
+
+``my_data.txt`` can be any plain UTF-8 text: books, documentation, chat logs,
+code. See :doc:`usage` for every option and :doc:`examples` for complete recipes.
 
 Features
 --------
 
-- 🔨 Build LLMs from scratch using your own text data
-- 🚀 Efficient training with OneCycleLR scheduler
-- 📊 Real-time training progress tracking with tqdm
-- 🎛️ Configurable model architecture
-- 💾 Easy model checkpointing and loading
-- 🎯 Advanced text generation with temperature, top-k, and top-p sampling
-- 📈 Built-in validation and early stopping
-- 🔄 Automatic device selection (CPU/GPU)
+* **One-line training** with :class:`~createllm.createllm.CreateLLM`, or full
+  control with the lower-level model, tokenizer and trainer classes.
+* **Tokenizers:** character-level out of the box, or BPE (byte-pair encoding)
+  via ``pip install "createllm[bpe]"``.
+* **Modern transformer:** pre-LayerNorm blocks and PyTorch's fused
+  scaled-dot-product attention.
+* **Training:** AdamW, OneCycle learning-rate schedule, gradient clipping,
+  gradient accumulation, mixed precision (AMP) on CUDA, early stopping, and
+  resumable checkpoints.
+* **Metrics:** loss and perplexity per epoch in ``metrics.jsonl``, plus optional
+  TensorBoard logging.
+* **Text generation:** KV-cache, temperature, top-k, top-p (nucleus), min-p,
+  no-repeat n-grams, banned word sequences, and frequency/presence penalties.
+* **Export and serve:** ONNX export, and a FastAPI app factory for an HTTP
+  ``/generate`` endpoint.
+* **Command line:** ``createllm train``, ``createllm generate`` and
+  ``createllm benchmark``.
 
-Quick Start
-----------
+How createllm works
+-------------------
 
-.. code-block:: python
+1. **Read and tokenize.** Your text is split into tokens (characters or BPE
+   pieces), then into a 90% training and 10% validation set.
+2. **Build the model.** A decoder-only transformer, the same family as GPT-2,
+   sized by :class:`~createllm.createllm.ModelConfig`: embedding width, number of
+   layers and heads, and context length.
+3. **Train.** The model learns to predict the next token. After each epoch,
+   createllm measures validation loss and saves a checkpoint whenever it improves.
+4. **Generate.** Give it a prompt and it predicts one token at a time, using the
+   sampling settings you choose.
 
-    from createllm import ModelConfig, TextFileProcessor, GPTLanguageModel, GPTTrainer
+Frequently asked questions
+--------------------------
 
-    # Initialize text processor with your data file
-    processor = TextFileProcessor("my_training_data.txt")
-    text = processor.read_file()
+How is createllm different from nanoGPT?
+   nanoGPT is a minimal training script that you copy and edit. createllm is a
+   pip-installable library: tokenizer, trainer, checkpointing, generation
+   controls and a CLI are already built in, so you call an API instead of
+   maintaining a fork.
 
-    # Tokenize the text
-    train_data, val_data, vocab_size, encode, decode = processor.tokenize(text)
+Should I train from scratch or fine-tune a pretrained model?
+   A model trained from scratch only knows your data. That is ideal for
+   learning, for full control, or for narrow domains. If you need broad general
+   knowledge, fine-tuning an existing pretrained model will give better results
+   for far less compute.
 
-    # Create model configuration
-    config = ModelConfig(
-        vocab_size=vocab_size,
-        n_embd=384,      # Embedding dimension
-        block_size=256,  # Context window size
-        n_layer=4,       # Number of transformer layers
-        n_head=4,        # Number of attention heads
-        dropout=0.2      # Dropout rate
-    )
+How much training data do I need?
+   A character-level model picks up spelling and style from a few megabytes of
+   text. For fluent, coherent output, plan on tens of megabytes or more, and a
+   larger model to match.
 
-    # Initialize the model
-    model = GPTLanguageModel(config)
-    print(f"Model initialized with {model.n_params / 1e6:.2f}M parameters")
+Can I train on a CPU?
+   Yes. Small models (a few million parameters) train on a laptop CPU. A CUDA
+   GPU is much faster and enables mixed precision automatically.
 
-    # Initialize the trainer
-    trainer = GPTTrainer(
-        model=model,
-        train_data=train_data,
-        val_data=val_data,
-        config=config,
-        learning_rate=3e-4,
-        batch_size=64,
-        gradient_clip=1.0,
-        warmup_steps=1000
-    )
+Where are trained models saved?
+   In ``save_dir`` (``checkpoints`` by default): ``checkpoint_epoch_N.pt`` for
+   each improvement, ``tokenizer.pt``, and ``metrics.jsonl``.
 
-    # Train the model
-    trainer.train(max_epochs=5, save_dir='checkpoints')
+Can I use createllm commercially?
+   Yes. createllm is MIT licensed. Rights to a model you train also depend on
+   the license of the text you train it on.
 
-License & Documentation
----------------------
+Documentation
+-------------
 
-- Free software: MIT License
-- Documentation: `<https://khushaljethava.github.io/createllm>`_
-- Source code: `<https://github.com/khushaljethava/createllm>`_
+.. toctree::
+   :maxdepth: 2
 
-Indices and tables
------------------
+   installation
+   usage
+   examples
+   api
+   contributing
+   history
+   authors
 
 * :ref:`genindex`
 * :ref:`modindex`
 * :ref:`search`
-

@@ -1,23 +1,24 @@
+.. meta::
+   :description: Install createllm with pip to train your own language model in Python. Covers Python 3.10+ requirements, optional extras for BPE tokenizers and serving, and GPU (CUDA) setup.
+
 ============
 Installation
 ============
 
 Requirements
------------
+------------
 
 createllm requires Python 3.10 or higher and the following dependencies:
 
 * PyTorch >= 2.0.0
 * tqdm >= 4.65.0
 * numpy >= 1.24.0
-* dataclasses >= 0.6
-* typing-extensions >= 4.5.0
 
 Installation Methods
-------------------
+--------------------
 
 1. Install from PyPI
-~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~
 
 The recommended way to install createllm is using pip:
 
@@ -25,8 +26,19 @@ The recommended way to install createllm is using pip:
 
     pip install createllm
 
+Optional extras
+~~~~~~~~~~~~~~~
+
+Install only the features you need:
+
+.. code-block:: bash
+
+    pip install "createllm[bpe]"    # BPE tokenizer (sentencepiece)
+    pip install "createllm[serve]"  # HTTP serving (FastAPI, uvicorn)
+    pip install "createllm[yaml]"   # YAML config files for the CLI
+
 2. Install from Source
-~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~
 
 To install the latest development version:
 
@@ -37,7 +49,7 @@ To install the latest development version:
     pip install -e .
 
 3. Install with Development Dependencies
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 For development or testing purposes, install with additional dependencies:
 
@@ -45,13 +57,11 @@ For development or testing purposes, install with additional dependencies:
 
     pip install -e ".[dev]"
 
-This will install additional packages:
-* coverage - for testing coverage
-* pytest - for running tests
-* ruff - for linting
+This installs the test, lint and docs tools: pytest, ruff, coverage, codespell,
+Sphinx and build.
 
 Verifying Installation
---------------------
+----------------------
 
 After installation, you can verify that createllm is installed correctly:
 
@@ -61,7 +71,7 @@ After installation, you can verify that createllm is installed correctly:
     print(createllm.__version__)  # Should print the installed version
 
 GPU Support
-----------
+-----------
 
 createllm automatically detects and uses CUDA if available. To ensure GPU support:
 
@@ -69,7 +79,9 @@ createllm automatically detects and uses CUDA if available. To ensure GPU suppor
 
 .. code-block:: bash
 
-    pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu118
+    pip install torch --index-url https://download.pytorch.org/whl/cu121
+
+   Pick the command for your CUDA version at https://pytorch.org/get-started/locally/.
 
 2. Verify CUDA availability:
 
@@ -81,10 +93,10 @@ createllm automatically detects and uses CUDA if available. To ensure GPU suppor
         print(f"CUDA device: {torch.cuda.get_device_name(0)}")
 
 Troubleshooting
---------------
+---------------
 
 Common Issues
-~~~~~~~~~~~
+~~~~~~~~~~~~~
 
 1. ImportError: No module named 'createllm'
    - Ensure you're using the correct Python environment
@@ -97,10 +109,9 @@ Common Issues
 3. Memory Issues
    - Reduce batch size in GPTTrainer
    - Use a smaller model configuration
-   - Enable gradient checkpointing
 
 Getting Help
-~~~~~~~~~~~
+~~~~~~~~~~~~
 
 If you encounter any issues:
 

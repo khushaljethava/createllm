@@ -1,343 +1,208 @@
-=====
-Usage
-=====
+.. meta::
+   :description: How to use createllm to train a GPT-style language model on your own text in Python: the CreateLLM API, model size settings, training options, text generation parameters, checkpoints and the command line.
 
 Usage Guide
 ===========
 
-This guide will walk you through the main features and usage patterns of createllm.
+This guide covers everything createllm can do, from the one-line API to every
+training and generation setting. For complete, copy-paste recipes see
+:doc:`examples`.
 
-Basic Usage
-----------
+The one-line API: CreateLLM
+---------------------------
 
-1. Prepare Your Data
-~~~~~~~~~~~~~~~~~~
-
-First, prepare your training data in a text file:
-
-.. code-block:: python
-
-    # my_training_data.txt
-    This is your training data.
-    It can contain multiple lines.
-    The model will learn from this text.
-
-2. Initialize the Text Processor
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+:class:`~createllm.createllm.CreateLLM` wraps the whole pipeline (reading text,
+tokenizing, building the model, training, saving and generating) in three
+methods:
 
 .. code-block:: python
 
-    from createllm import TextFileProcessor
+   from createllm import CreateLLM
 
-    # Initialize processor with your data file
-    processor = TextFileProcessor("my_training_data.txt")
-    
-    # Read the text file
-    text = processor.read_file()
-    
-    # Tokenize the text
-    train_data, val_data, vocab_size, encode, decode = processor.tokenize(text)
+   llm = CreateLLM.train("my_data.txt", epochs=5)      # train and save to ./checkpoints
+   text = llm.generate("Once upon a time", max_new_tokens=100)
+   llm = CreateLLM.load("checkpoints")                 # reload later, no retraining
 
-3. Configure Your Model
-~~~~~~~~~~~~~~~~~~~~~
+``CreateLLM.train()`` accepts these settings:
 
-.. code-block:: python
+===================  ===============  ==========================================================
+Argument             Default          What it does
+===================  ===============  ==========================================================
+``input_file``       (required)       Path to a UTF-8 text file to train on.
+``epochs``           ``5``            Passes over the training data.
+``save_dir``         ``checkpoints``  Where checkpoints and the tokenizer are saved.
+``tokenizer_type``   ``"char"``       ``"char"`` or ``"bpe"`` (needs ``createllm[bpe]``).
+``n_embd``           ``384``          Embedding width. Must be divisible by ``n_head``.
+``n_layer``          ``4``            Number of transformer blocks.
+``n_head``           ``4``            Attention heads per block.
+``block_size``       ``256``          Context length: how many tokens the model sees at once.
+``dropout``          ``0.2``          Dropout rate, to reduce overfitting.
+``batch_size``       ``64``           Sequences per training step.
+``learning_rate``    ``3e-4``         Peak learning rate.
+``seed``             ``1337``         Random seed for reproducible runs; ``None`` to skip.
+===================  ===============  ==========================================================
 
-    from createllm import ModelConfig
+``CreateLLM.generate()`` takes a prompt, ``max_new_tokens``, and any of the
+:ref:`sampling-parameters` below. ``CreateLLM.load()`` reloads the newest
+``checkpoint_epoch_N.pt`` and ``tokenizer.pt`` from a directory.
 
-    config = ModelConfig(
-        vocab_size=vocab_size,  # From tokenization
-        n_embd=384,            # Embedding dimension
-        block_size=256,        # Context window size
-        n_layer=4,             # Number of transformer layers
-        n_head=4,              # Number of attention heads
-        dropout=0.2            # Dropout rate
-    )
+Use a separate ``save_dir`` for each training run, so ``load()`` can't pick up a
+checkpoint from an older run.
 
-4. Create and Train the Model
-~~~~~~~~~~~~~~~~~~~~~~~~~~
+How training works
+------------------
 
-.. code-block:: python
+Under the hood, createllm runs the same steps you would write by hand. You can
+use each building block directly; see the low-level recipe in :doc:`examples`.
 
-    from createllm import GPTLanguageModel, GPTTrainer
-    import torch
+1. :class:`~createllm.createllm.TextFileProcessor` reads your text, builds a
+   tokenizer, and splits the token IDs 90/10 into training and validation data.
+2. :class:`~createllm.createllm.ModelConfig` sets the model's size, and
+   :class:`~createllm.createllm.GPTLanguageModel` builds a decoder-only
+   transformer: token and position embeddings, pre-LayerNorm transformer
+   blocks with causal self-attention, and a final projection to the vocabulary.
+3. :class:`~createllm.createllm.GPTTrainer` trains it to predict the next token
+   with AdamW and a OneCycle learning-rate schedule. After each epoch it reports
+   validation loss and perplexity, saves a checkpoint when validation loss
+   improves, and stops early after 5 epochs without improvement.
 
-    # Initialize the model
-    model = GPTLanguageModel(config)
-    print(f"Model initialized with {model.n_params / 1e6:.2f}M parameters")
+Choosing a model size
+---------------------
 
-    # Initialize the trainer
-    trainer = GPTTrainer(
-        model=model,
-        train_data=train_data,
-        val_data=val_data,
-        config=config,
-        learning_rate=3e-4,
-        batch_size=64,
-        gradient_clip=1.0,
-        warmup_steps=1000,
-        accumulation_steps=2,
-        use_amp=True
-    )
+Bigger models learn more but need more data, memory and time. Some starting
+points:
 
-    # Train the model
-    trainer.train(max_epochs=5, save_dir='checkpoints')
+=====================  ==========================================  ===========================
+Hardware               Settings                                    Approximate size
+=====================  ==========================================  ===========================
+Laptop CPU             ``n_embd=128, n_layer=2, block_size=64``    under 1M parameters
+Consumer GPU (4-8 GB)  ``n_embd=384, n_layer=4, block_size=256``   about 7M parameters
+Larger GPU (16 GB+)    ``n_embd=768, n_layer=8, block_size=512``   about 60M parameters
+=====================  ==========================================  ===========================
 
-5. Generate Text
-~~~~~~~~~~~~~
+The exact count depends on your vocabulary size; ``model.n_params`` reports it.
+If validation loss stops improving while training loss keeps falling, the
+model is overfitting: add data, raise ``dropout``, or use a smaller model.
 
-.. code-block:: python
+Training options
+----------------
 
-    # Generate text
-    context = "Once upon a time"
-    context_tokens = encode(context)
-    context_tensor = torch.tensor([context_tokens], dtype=torch.long).to(device)
+:class:`~createllm.createllm.GPTTrainer` accepts these options in addition to
+the model, data and config:
 
-    generated = model.generate(
-        context_tensor,
-        max_new_tokens=100,
-        temperature=0.8,
-        top_k=50,
-        top_p=0.9,
-        repetition_penalty=1.2
-    )
+======================  ==========  ===================================================
+Option                  Default     What it does
+======================  ==========  ===================================================
+``learning_rate``       ``3e-4``    Peak learning rate for the OneCycle schedule.
+``batch_size``          ``64``      Sequences per step.
+``accumulation_steps``  ``1``       Accumulate gradients over N steps before updating,
+                                    for a larger effective batch on a small GPU.
+``gradient_clip``       ``1.0``     Maximum gradient norm, for stability.
+``warmup_steps``        ``1000``    Steps spent warming up the learning rate.
+``use_amp``             ``True``    Mixed precision on CUDA. Ignored on CPU.
+``num_workers``         ``0``       DataLoader worker processes.
+``log_dir``             ``None``    Write TensorBoard logs here (``pip install tensorboard``).
+``seed``                ``1337``    Random seed; ``None`` to skip seeding.
+======================  ==========  ===================================================
 
-    # Decode and print the generated text
-    generated_text = decode(generated[0].tolist())
-    print(f"\nGenerated text:\n{generated_text}")
+``trainer.train(max_epochs, save_dir, resume_from=None)`` returns a list of
+per-epoch metrics and also appends them to ``save_dir/metrics.jsonl``.
 
+.. _sampling-parameters:
 
-6. Save/Load Vocabulary for Reproducible Inference
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Text generation parameters
+--------------------------
 
-.. code-block:: python
+These work with both ``CreateLLM.generate()`` and ``GPTLanguageModel.generate()``:
 
-    # Save vocab after tokenization
-    processor.save_vocab("checkpoints/vocab.pt")
+=========================  ==========  ==============================================================
+Parameter                  Default     Effect
+=========================  ==========  ==============================================================
+``max_new_tokens``         (required)  How many tokens to generate.
+``temperature``            ``1.0``     Below 1 is more focused, above 1 more random. Must be > 0.
+``top_k``                  ``None``    Sample only from the k most likely tokens.
+``top_p``                  ``None``    Nucleus sampling: the smallest set of tokens whose
+                                       probabilities add up to p, in (0, 1].
+``min_p``                  ``None``    Drop tokens less likely than ``min_p`` times the top token.
+``no_repeat_ngram_size``   ``0``       Never repeat an n-gram of this length.
+``frequency_penalty``      ``0.0``     Penalize tokens in proportion to how often they appeared.
+``presence_penalty``       ``0.0``     Penalize any token that has already appeared.
+``bad_words_ids``          ``None``    Token-ID sequences that must never be generated.
+``eos_token_id``           ``None``    Stop when this token is generated.
+``use_cache``              ``True``    Reuse attention keys and values for faster generation.
+=========================  ==========  ==============================================================
 
-    # Later: restore processor vocabulary
-    processor = TextFileProcessor("my_training_data.txt")
-    processor.load_vocab("checkpoints/vocab.pt")
+.. note::
 
-    # Use processor.encode()/decode() directly
-    ids = processor.encode("Hello")
-    text = processor.decode(ids)
+   In version 0.2.0, cached generation becomes inaccurate once the prompt plus
+   the generated text is longer than ``block_size``. For long outputs, pass
+   ``use_cache=False``. This is fixed in an upcoming release.
 
-Advanced Usage
+Checkpoints and saved files
+---------------------------
+
+Training writes these files to ``save_dir``:
+
+* ``checkpoint_epoch_N.pt``: model weights, model config, optimizer and
+  scheduler state, written each time validation loss improves.
+* ``tokenizer.pt``: the tokenizer, needed to encode prompts and decode output.
+* ``metrics.jsonl``: one line of loss and perplexity per epoch.
+* ``run_config.json``: the command-line settings (CLI runs only).
+
+Files are loaded with ``torch.load(weights_only=True)``, so loading a
+checkpoint can't run code hidden in the file.
+
+Command line
 ------------
 
-1. Custom Model Configuration
-~~~~~~~~~~~~~~~~~~~~~~~~~~
+Installing createllm adds a ``createllm`` command with three subcommands.
 
-You can customize the model architecture based on your needs:
+``createllm train``
+   Train from ``--input-file`` (one file) or ``--input-glob`` (patterns), with
+   ``--save-dir``, ``--max-epochs``, ``--batch-size``, ``--learning-rate``,
+   ``--block-size``, ``--n-embd``, ``--n-layer``, ``--n-head``, ``--dropout``,
+   ``--accumulation-steps``, ``--tokenizer-type`` (``char`` or ``bpe``),
+   ``--bpe-vocab-size``, ``--log-dir`` and ``--resume-from``. ``--config``
+   loads any of these from a JSON or YAML file.
 
-.. code-block:: python
+``createllm generate``
+   Generate from ``--checkpoint`` and ``--tokenizer-path`` with ``--prompt``,
+   ``--max-new-tokens``, ``--temperature``, ``--top-k``, ``--top-p``,
+   ``--min-p`` and ``--use-cache``.
 
-    # Larger model for better understanding
-    config = ModelConfig(
-        vocab_size=vocab_size,
-        n_embd=768,      # Larger embedding dimension
-        block_size=512,  # Longer context window
-        n_layer=8,       # More transformer layers
-        n_head=8,        # More attention heads
-        dropout=0.1      # Lower dropout for larger models
-    )
+``createllm benchmark``
+   Measure generation speed for ``--checkpoint`` and ``--tokenizer-path``.
 
-2. Advanced Training Options
-~~~~~~~~~~~~~~~~~~~~~~~~~
-
-Customize the training process:
-
-.. code-block:: python
-
-    trainer = GPTTrainer(
-        model=model,
-        train_data=train_data,
-        val_data=val_data,
-        config=config,
-        learning_rate=3e-4,
-        batch_size=32,     # Smaller batch size for memory efficiency
-        gradient_clip=1.0, # Prevent gradient explosion
-        warmup_steps=1000  # Learning rate warmup
-    )
-
-3. Advanced Text Generation
-~~~~~~~~~~~~~~~~~~~~~~~~~
-
-Control text generation with various parameters:
-
-.. code-block:: python
-
-    generated = model.generate(
-        context_tensor,
-        max_new_tokens=200,      # Generate more tokens
-        temperature=0.7,         # Lower temperature for more focused output
-        top_k=40,               # Limit sampling to top 40 tokens
-        top_p=0.95,             # Nucleus sampling threshold
-        repetition_penalty=1.5,  # Stronger penalty for repetition
-        eos_token_id=3            # Optional: stop generation when EOS is sampled
-    )
-
-4. Model Checkpointing
-~~~~~~~~~~~~~~~~~~~~
-
-Save and load model checkpoints:
-
-.. code-block:: python
-
-    # Save model
-    model.save_model("checkpoints/model.pt")
-
-    # Load model
-    model.load_model("checkpoints/model.pt")
-
-Best Practices
--------------
-
-1. Data Preparation
-~~~~~~~~~~~~~~~~~
-
-* Clean your training data thoroughly
-* Remove irrelevant content
-* Ensure consistent formatting
-* Consider data augmentation for small datasets
-
-2. Model Configuration
-~~~~~~~~~~~~~~~~~~~~
-
-* Start with a smaller model for quick experiments
-* Increase model size gradually
-* Monitor validation loss to prevent overfitting
-* Use appropriate dropout rates
-
-3. Training Process
-~~~~~~~~~~~~~~~~~
-
-* Use learning rate warmup
-* Monitor training/validation loss and perplexity
-* Save best model checkpoints
-* Use early stopping if needed
-
-4. Text Generation
-~~~~~~~~~~~~~~~~
-
-* Experiment with different temperature values
-* Use top-k and top-p sampling for better quality
-* Adjust repetition penalty based on output quality
-* Consider using beam search for better coherence
-
-Example Use Cases
----------------
-
-1. Domain-Specific Documentation
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. code-block:: python
-
-    # Train on technical documentation
-    processor = TextFileProcessor("technical_docs.txt")
-    text = processor.read_file()
-    train_data, val_data, vocab_size, encode, decode = processor.tokenize(text)
-
-    config = ModelConfig(vocab_size=vocab_size)
-    model = GPTLanguageModel(config)
-    trainer = GPTTrainer(model, train_data, val_data, config)
-    trainer.train(max_epochs=5)
-
-2. Custom Writing Style
-~~~~~~~~~~~~~~~~~~~~~
-
-.. code-block:: python
-
-    # Train on specific author's works
-    processor = TextFileProcessor("author_works.txt")
-    text = processor.read_file()
-    train_data, val_data, vocab_size, encode, decode = processor.tokenize(text)
-
-    config = ModelConfig(vocab_size=vocab_size)
-    model = GPTLanguageModel(config)
-    trainer = GPTTrainer(model, train_data, val_data, config)
-    trainer.train(max_epochs=5)
+Run ``createllm <command> --help`` for the full list. To resume an interrupted
+run, pass ``--resume-from`` with the same ``--max-epochs`` as the original run.
 
 Troubleshooting
--------------
+---------------
 
-Common Issues and Solutions
-~~~~~~~~~~~~~~~~~~~~~~~~~
+Out of memory
+   Lower ``batch_size`` (and raise ``accumulation_steps`` to keep the same
+   effective batch), or shrink ``block_size``, ``n_embd`` or ``n_layer``.
 
-1. Out of Memory Errors
-   * Reduce batch size
-   * Use gradient checkpointing
-   * Reduce model size
-   * Use mixed precision training
+Output is gibberish
+   The model is undertrained or too small for the data. Train for more epochs,
+   add more text, or increase the model size. Check that validation loss in
+   ``metrics.jsonl`` is still falling.
 
-2. Poor Generation Quality
-   * Increase training data size
-   * Adjust temperature and sampling parameters
-   * Train for more epochs
-   * Use larger model architecture
+Output repeats itself
+   Try ``no_repeat_ngram_size=3``, a ``frequency_penalty`` around 0.3, or a
+   slightly higher ``temperature``.
 
-3. Training Instability
-   * Adjust learning rate
-   * Use gradient clipping
-   * Increase warmup steps
-   * Check data quality
+BPE training fails with ``!sentences_.empty()``
+   sentencepiece skips lines longer than about 4,000 characters. Make sure your
+   text has line breaks, for example one paragraph per line.
 
-Getting Help
-----------
+Training is slow
+   Use a CUDA GPU if you have one: createllm uses it automatically, with mixed
+   precision. Check with ``python -c "import torch; print(torch.cuda.is_available())"``.
 
-If you need help:
+Getting help
+------------
 
-* Check the `GitHub issues <https://github.com/khushaljethava/createllm/issues>`_
-* Open a new issue with:
-  - Your code
-  - Error messages
-  - Expected behavior
-  - Actual behavior
-
-5. CLI Workflow
-~~~~~~~~~~~~~~~
-
-.. code-block:: bash
-
-    # Train
-    createllm train --input-file my_training_data.txt --save-dir checkpoints --max-epochs 5
-
-    # Resume
-    createllm train --input-file my_training_data.txt --save-dir checkpoints --max-epochs 10 --resume-from checkpoints/checkpoint_epoch_2.pt
-
-    # Generate
-    createllm generate --checkpoint checkpoints/checkpoint_epoch_4.pt --vocab-path checkpoints/vocab.pt --prompt "Once upon a time" --max-new-tokens 120
-
-
-6. Advanced Smart Features
-~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. code-block:: python
-
-    # BPE tokenizer if sentencepiece is installed; falls back to char otherwise
-    train_data, val_data, vocab_size, encode, decode = processor.tokenize(
-        text, tokenizer_type="bpe", bpe_vocab_size=2000
-    )
-
-    # Fast generation with KV-cache + advanced sampling controls
-    generated = model.generate(
-        context_tensor,
-        max_new_tokens=200,
-        use_cache=True,
-        min_p=0.05,
-        no_repeat_ngram_size=3,
-        bad_words_ids=[[1], [5, 9]],
-        frequency_penalty=0.2,
-        presence_penalty=0.2,
-    )
-
-    # LoRA-enabled model
-    config = ModelConfig(vocab_size=vocab_size, lora_r=8)
-
-    # TensorBoard logging
-    trainer = GPTTrainer(model, train_data, val_data, config, log_dir="runs/exp1")
-
-    # Export
-    model.export_torchscript("model.ts")
-
+Search or open an issue on
+`GitHub <https://github.com/khushaljethava/createllm/issues>`_, including your
+code, the full error message, and your Python, PyTorch and createllm versions.
