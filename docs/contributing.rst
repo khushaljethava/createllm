@@ -1,4 +1,5 @@
-.. include:: ../CONTRIBUTING.rst
+.. meta::
+   :description: How to contribute to createllm: set up a development environment, run the tests, and submit a pull request.
 
 Contributing
 ============
@@ -6,10 +7,10 @@ Contributing
 Thank you for your interest in contributing to createllm! This document provides guidelines and instructions for contributing to the project.
 
 Development Setup
----------------
+-----------------
 
 1. Fork and Clone
-~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~
 
 First, fork the repository and clone your fork:
 
@@ -19,7 +20,7 @@ First, fork the repository and clone your fork:
     cd createllm
 
 2. Install Development Dependencies
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Install the package in development mode with all dependencies:
 
@@ -33,7 +34,7 @@ This will install:
 * ruff - for linting
 
 3. Set Up Pre-commit Hooks
-~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Install pre-commit hooks to ensure code quality:
 
@@ -42,10 +43,10 @@ Install pre-commit hooks to ensure code quality:
     pre-commit install
 
 Development Guidelines
--------------------
+----------------------
 
 1. Code Style
-~~~~~~~~~~~
+~~~~~~~~~~~~~
 
 * Follow PEP 8 guidelines
 * Use type hints for all function parameters and return values
@@ -54,7 +55,7 @@ Development Guidelines
 * Add docstrings for all public functions and classes
 
 2. Testing
-~~~~~~~~
+~~~~~~~~~~
 
 * Write tests for new features
 * Ensure all tests pass before submitting PR
@@ -62,7 +63,7 @@ Development Guidelines
 * Include both unit and integration tests
 
 3. Documentation
-~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~
 
 * Update documentation for new features
 * Add docstrings following Google style
@@ -70,7 +71,7 @@ Development Guidelines
 * Update README.md if needed
 
 4. Git Workflow
-~~~~~~~~~~~~
+~~~~~~~~~~~~~~~
 
 * Create a new branch for each feature/fix
 * Use descriptive branch names
@@ -78,10 +79,10 @@ Development Guidelines
 * Keep commits focused and atomic
 
 Making Changes
-------------
+--------------
 
 1. Create a New Branch
-~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~
 
 .. code-block:: bash
 
@@ -90,7 +91,7 @@ Making Changes
     git checkout -b fix/your-fix-name
 
 2. Make Your Changes
-~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~
 
 * Write your code
 * Add tests
@@ -98,7 +99,7 @@ Making Changes
 * Run tests and linting
 
 3. Commit Your Changes
-~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~
 
 .. code-block:: bash
 
@@ -106,14 +107,14 @@ Making Changes
     git commit -m "Description of your changes"
 
 4. Push to Your Fork
-~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~
 
 .. code-block:: bash
 
     git push origin feature/your-feature-name
 
 5. Create a Pull Request
-~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~
 
 * Go to the GitHub repository
 * Click "New Pull Request"
@@ -122,10 +123,10 @@ Making Changes
 * Submit the PR
 
 Pull Request Guidelines
---------------------
+-----------------------
 
 1. Title and Description
-~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~
 
 * Use clear and descriptive titles
 * Fill in the PR template completely
@@ -136,7 +137,7 @@ Pull Request Guidelines
   - Screenshots (if applicable)
 
 2. Code Review
-~~~~~~~~~~~
+~~~~~~~~~~~~~~
 
 * Address all review comments
 * Keep the PR focused and manageable
@@ -144,7 +145,7 @@ Pull Request Guidelines
 * Ensure CI checks pass
 
 3. Merging
-~~~~~~~~~
+~~~~~~~~~~
 
 * Get approval from maintainers
 * Ensure all checks pass
@@ -152,10 +153,10 @@ Pull Request Guidelines
 * Update version if needed
 
 Testing Guidelines
----------------
+------------------
 
 1. Running Tests
-~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~
 
 .. code-block:: bash
 
@@ -169,7 +170,7 @@ Testing Guidelines
     pytest tests/test_model.py
 
 2. Writing Tests
-~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~
 
 * Test both success and failure cases
 * Use appropriate fixtures
@@ -177,7 +178,7 @@ Testing Guidelines
 * Test edge cases
 
 3. Test Coverage
-~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~
 
 * Maintain or improve coverage
 * Focus on critical paths
@@ -185,10 +186,10 @@ Testing Guidelines
 * Include integration tests
 
 Documentation Guidelines
---------------------
+------------------------
 
 1. Code Documentation
-~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~
 
 * Add docstrings to all public functions/classes
 * Include type hints
@@ -196,7 +197,7 @@ Documentation Guidelines
 * Document exceptions
 
 2. API Documentation
-~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~
 
 * Update API reference
 * Add new examples
@@ -204,7 +205,7 @@ Documentation Guidelines
 * Keep documentation up to date
 
 3. User Documentation
-~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~
 
 * Update user guides
 * Add new tutorials
@@ -212,10 +213,10 @@ Documentation Guidelines
 * Include troubleshooting guides
 
 Release Process
--------------
+---------------
 
 1. Version Bumping
-~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~
 
 * Update version in:
   - pyproject.toml
@@ -223,7 +224,7 @@ Release Process
 * Follow semantic versioning
 
 2. Changelog
-~~~~~~~~~~
+~~~~~~~~~~~~
 
 * Update CHANGELOG.md
 * Document breaking changes
@@ -231,7 +232,7 @@ Release Process
 * Note bug fixes
 
 3. Release Notes
-~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~
 
 * Write clear release notes
 * Highlight major changes
@@ -239,7 +240,7 @@ Release Process
 * Document deprecations
 
 Getting Help
-----------
+------------
 
 If you need help:
 
@@ -249,6 +250,6 @@ If you need help:
 * Join the community
 
 Thank You
---------
+---------
 
 Thank you for contributing to createllm! Your contributions help make the project better for everyone.

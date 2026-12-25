@@ -1,4 +1,5 @@
-.. include:: ../HISTORY.rst
+.. meta::
+   :description: Release history and changelog for createllm, the Python library for training GPT-style language models from scratch.
 
 Changelog
 =========
@@ -8,11 +9,38 @@ All notable changes to this project will be documented in this file.
 The format is based on `Keep a Changelog <https://keepachangelog.com/en/1.0.0/>`_,
 and this project adheres to `Semantic Versioning <https://semver.org/spec/v2.0.0.html>`_.
 
-[0.1.9] - 2024-01-31
--------------------
+[0.2.0] - Unreleased
+--------------------
 
 Added
-~~~~
+~~~~~
+* ``CreateLLM``: train, load and generate in one line each
+* BPE tokenizer option (``createllm[bpe]``), KV-cache generation, and new
+  sampling controls: min-p, no-repeat n-grams, banned word sequences,
+  frequency and presence penalties
+* Optional TensorBoard logging and per-epoch ``metrics.jsonl``
+* ONNX export, FastAPI serving helper, and ``createllm benchmark``
+
+Changed
+~~~~~~~
+* Requires Python 3.10 or later
+* Checkpoints and tokenizers load with ``torch.load(weights_only=True)``, so a
+  file can't run code when loaded. BPE tokenizers saved by earlier versions
+  must be re-saved.
+* Tokenizer files are named ``tokenizer.pt``; ``--vocab-path`` still works as
+  an alias for ``--tokenizer-path``
+
+Fixed
+~~~~~
+* ONNX export
+* Importing createllm no longer resets PyTorch's random seed
+* BPE training no longer fails on small text files
+
+[0.1.9] - 2024-01-31
+--------------------
+
+Added
+~~~~~
 * OneCycleLR scheduler for more efficient training
 * Advanced text generation with temperature, top-k, and top-p sampling
 * Built-in validation and early stopping
@@ -29,7 +57,7 @@ Changed
 * More efficient data loading
 
 Fixed
-~~~~
+~~~~~
 * Fixed learning rate scheduler configuration
 * Resolved validation dataset length issues
 * Fixed text generation tensor shape issues
@@ -37,10 +65,10 @@ Fixed
 * Fixed device handling in text generation
 
 [0.1.8] - 2024-01-30
--------------------
+--------------------
 
 Added
-~~~~
+~~~~~
 * Support for custom model configurations
 * Improved documentation
 * Better type hints
@@ -54,17 +82,17 @@ Changed
 * Better logging system
 
 Fixed
-~~~~
+~~~~~
 * Fixed installation issues
 * Resolved dependency conflicts
 * Fixed documentation formatting
 * Improved test coverage
 
 [0.1.7] - 2024-01-29
--------------------
+--------------------
 
 Added
-~~~~
+~~~~~
 * Basic model architecture
 * Simple text generation
 * Basic training functionality
@@ -78,17 +106,17 @@ Changed
 * Updated dependencies
 
 Fixed
-~~~~
+~~~~~
 * Fixed basic bugs
 * Improved error messages
 * Enhanced stability
 * Fixed documentation issues
 
 [0.1.0] - 2024-01-28
--------------------
+--------------------
 
 Added
-~~~~
+~~~~~
 * Initial release
 * Basic package structure
 * Core functionality
@@ -98,7 +126,7 @@ Added
 ------------
 
 Added
-~~~~
+~~~~~
 * None
 
 Changed
@@ -106,11 +134,11 @@ Changed
 * None
 
 Fixed
-~~~~
+~~~~~
 * None
 
 Deprecated
-~~~~~~~~~
+~~~~~~~~~~
 * None
 
 Removed
