@@ -5,7 +5,7 @@ Installation
 Requirements
 -----------
 
-createllm requires Python 3.7 or higher and the following dependencies:
+createllm requires Python 3.10 or higher and the following dependencies:
 
 * PyTorch >= 2.0.0
 * tqdm >= 4.65.0

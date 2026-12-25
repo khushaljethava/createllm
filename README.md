@@ -30,7 +30,7 @@ pip install createllm
 ```
 
 The package requires:
-- Python >= 3.7
+- Python >= 3.10
 - PyTorch >= 2.0.0
 - tqdm >= 4.65.0
 - numpy >= 1.24.0
