@@ -666,6 +666,46 @@ class GPTTrainer:
         return avg, ppl
 
 
+class CreateLLM:
+    """High-level one-object API: train, load, and generate."""
+
+    def __init__(self, model: GPTLanguageModel, processor: TextFileProcessor):
+        self.model = model.to(device)
+        self.processor = processor
+
+    @classmethod
+    def train(cls, input_file: str, epochs: int = 5, save_dir: str = 'checkpoints', tokenizer_type: str = 'char', n_embd: int = 384, block_size: int = 256, n_layer: int = 4, n_head: int = 4, dropout: float = 0.2, batch_size: int = 64, learning_rate: float = 3e-4, seed: Optional[int] = 1337) -> 'CreateLLM':
+        processor = TextFileProcessor(input_file)
+        text = processor.read_file()
+        if text is None:
+            raise ValueError(f'Could not read training file: {input_file}')
+        train_data, val_data, vocab_size, _, _ = processor.tokenize(text, tokenizer_type=tokenizer_type)
+        config = ModelConfig(vocab_size=vocab_size, n_embd=n_embd, block_size=block_size, n_layer=n_layer, n_head=n_head, dropout=dropout)
+        model = GPTLanguageModel(config)
+        trainer = GPTTrainer(model, train_data, val_data, config, learning_rate=learning_rate, batch_size=batch_size, seed=seed)
+        os.makedirs(save_dir, exist_ok=True)
+        processor.save_tokenizer(os.path.join(save_dir, 'tokenizer.pt'))
+        trainer.train(max_epochs=epochs, save_dir=save_dir)
+        return cls(model, processor)
+
+    @classmethod
+    def load(cls, save_dir: str) -> 'CreateLLM':
+        processor = TextFileProcessor()
+        processor.load_tokenizer(os.path.join(save_dir, 'tokenizer.pt'))
+        ckpts = sorted(glob(os.path.join(save_dir, 'checkpoint_epoch_*.pt')), key=lambda p: int(Path(p).stem.rsplit('_', 1)[-1]))
+        if not ckpts:
+            raise FileNotFoundError(f'No checkpoints found in {save_dir}')
+        checkpoint = torch.load(ckpts[-1], map_location='cpu')
+        model = _build_model_from_checkpoint(checkpoint, processor.vocab_size())
+        return cls(model, processor)
+
+    def generate(self, prompt: str, max_new_tokens: int = 100, **sampling_kwargs) -> str:
+        ids = self.processor.encode(prompt)
+        x = torch.tensor([ids], dtype=torch.long, device=device)
+        y = self.model.generate(x, max_new_tokens=max_new_tokens, **sampling_kwargs)
+        return self.processor.decode(y[0].tolist())
+
+
 def benchmark_generation(model: GPTLanguageModel, prompt_ids: torch.Tensor, max_new_tokens: int = 64, use_cache: bool = True, seed: int = 1337) -> Dict[str, float]:
     torch.manual_seed(seed)
     start = torch.cuda.Event(enable_timing=True) if torch.cuda.is_available() else None

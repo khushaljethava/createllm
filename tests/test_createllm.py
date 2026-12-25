@@ -143,6 +143,20 @@ def test_no_import_time_seed():
     assert "torch.manual_seed" not in head
 
 
+def test_createllm_end_to_end(tmp_path):
+    from createllm.createllm import CreateLLM
+
+    corpus = tmp_path / "corpus.txt"
+    corpus.write_text("hello world. " * 200, encoding="utf-8")
+    save_dir = tmp_path / "ckpt"
+    llm = CreateLLM.train(str(corpus), epochs=1, save_dir=str(save_dir), n_embd=32, block_size=16, n_layer=1, n_head=4, batch_size=8)
+    out = llm.generate("hello", max_new_tokens=5)
+    assert isinstance(out, str) and len(out) >= len("hello")
+    llm2 = CreateLLM.load(str(save_dir))
+    out2 = llm2.generate("hello", max_new_tokens=5)
+    assert isinstance(out2, str)
+
+
 def test_cli_parser_commands():
     parser = _build_arg_parser()
     tr = parser.parse_args(["train", "--input-file", "data.txt", "--config", "cfg.json"])
